@@ -1,4 +1,42 @@
+x-rag-environment: &rag-environment
+  RAG_DATABASE_URL: host=db port=5432
+  PGUSER: ${POSTGRES_USER:-rag}
+  PGPASSWORD: ${POSTGRES_PASSWORD:-rag_local_only}
+  PGDATABASE: ${POSTGRES_DB:-loan_agent}
+  RAG_EMBEDDING_PROVIDER: ${RAG_EMBEDDING_PROVIDER:-ollama}
+  RAG_OLLAMA_URL: http://ollama:11434
+  RAG_EMBEDDING_API_BASE_URL: ${RAG_EMBEDDING_API_BASE_URL:-}
+  RAG_EMBEDDING_API_KEY: ${RAG_EMBEDDING_API_KEY:-}
+  RAG_EMBEDDING_MODEL: ${RAG_EMBEDDING_MODEL:-}
+  RAG_EMBEDDING_DIMENSIONS: ${RAG_EMBEDDING_DIMENSIONS:-1024}
+  RAG_EMBEDDING_TIMEOUT: ${RAG_EMBEDDING_TIMEOUT:-120}
+  RAG_EMBEDDING_BATCH_SIZE: ${RAG_EMBEDDING_BATCH_SIZE:-16}
+  RAG_CHUNK_SIZE: ${RAG_CHUNK_SIZE:-1600}
+  RAG_CHUNK_OVERLAP: ${RAG_CHUNK_OVERLAP:-200}
+
 services:
+  frontend:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  backend:
+    build: ./backend
+    environment:
+      <<: *rag-environment
+      AGENT_MODE: ${AGENT_MODE:-demo}
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3).close()"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+
   db:
     image: pgvector/pgvector:pg16
     environment:
@@ -28,21 +66,7 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile.rag
-    environment:
-      RAG_DATABASE_URL: host=db port=5432
-      PGUSER: ${POSTGRES_USER:-rag}
-      PGPASSWORD: ${POSTGRES_PASSWORD:-rag_local_only}
-      PGDATABASE: ${POSTGRES_DB:-loan_agent}
-      RAG_EMBEDDING_PROVIDER: ${RAG_EMBEDDING_PROVIDER:-ollama}
-      RAG_OLLAMA_URL: http://ollama:11434
-      RAG_EMBEDDING_API_BASE_URL: ${RAG_EMBEDDING_API_BASE_URL:-}
-      RAG_EMBEDDING_API_KEY: ${RAG_EMBEDDING_API_KEY:-}
-      RAG_EMBEDDING_MODEL: ${RAG_EMBEDDING_MODEL:-}
-      RAG_EMBEDDING_DIMENSIONS: ${RAG_EMBEDDING_DIMENSIONS:-1024}
-      RAG_EMBEDDING_TIMEOUT: ${RAG_EMBEDDING_TIMEOUT:-120}
-      RAG_EMBEDDING_BATCH_SIZE: ${RAG_EMBEDDING_BATCH_SIZE:-16}
-      RAG_CHUNK_SIZE: ${RAG_CHUNK_SIZE:-1600}
-      RAG_CHUNK_OVERLAP: ${RAG_CHUNK_OVERLAP:-200}
+    environment: *rag-environment
     volumes:
       - ./data/regulations:/documents:ro
     depends_on:
