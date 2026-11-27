@@ -1,0 +1,14 @@
+.agent-page .hero h1{font-size:clamp(3rem,5.4vw,5.6rem)}
+.agent-page .sidebar{overflow-y:auto}
+.agent-page .nav-label{margin-top:32px}
+.agent-page .sidebar-note{padding-top:18px}
+.agent-page .sidebar nav a{padding-top:7px;padding-bottom:7px}
+.agent-page .design-list{padding-left:24px}
+.agent-page .design-list li{padding-left:6px;margin-bottom:18px;color:#52675a}
+.agent-page .design-list strong{color:var(--ink)}
+.agent-page section>p{max-width:920px}
+.agent-page .architecture-image{min-width:940px}
+.agent-page details p:last-child{margin-bottom:12px}
+@media(max-width:850px){.agent-page .sidebar{overflow:visible}.agent-page .hero h1{font-size:3.6rem}}
+@media(max-width:580px){.agent-page .hero h1{font-size:2.8rem}.agent-page .topbar{flex-wrap:wrap}}
+@media print{.agent-page .architecture-image{min-width:0}.agent-page section{break-inside:auto}.agent-page .architecture-figure{break-inside:avoid}}
