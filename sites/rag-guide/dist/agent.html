@@ -25,11 +25,12 @@
     <a href="#delivery">Реализация и проверки<span>09</span></a>
     <a href="index.html">Реализованный RAG</a>
   </nav>
-  <div class="sidebar-note">Проект решения<small>27.11.2026 · для обсуждения<br>Backend-агент ещё не реализован</small></div>
+  <div class="sidebar-note">Архив проекта решения<small>Проект · 27.11.2026<br>Первая реализация · 06.12.2026</small></div>
 </aside>
 <main id="main">
   <header class="topbar"><span>ДОКУМЕНТАЦИЯ <span class="slash">/</span> BACKEND-АГЕНТ</span><a href="index.html">Открыть страницу RAG</a></header>
   <section id="proposal" class="hero">
+    <div class="note"><strong>Обновление 06.12.2026.</strong> Реализованы API, PostgreSQL-очередь, worker, LangGraph, RAG и доставка запросов оператору через webhook. Эта страница сохраняет исходное предложение от 27.11.2026; некоторые его части остаются планом. Действующий контракт, ограничения и инструкция запуска без frontend находятся в <code>docs/BACKEND.md</code> репозитория. Клиентские инструменты, checkpoints узлов и двусторонняя связь с оператором пока не реализованы.</div>
     <div class="eyebrow">ПРЕДЛАГАЕМАЯ АРХИТЕКТУРА · НЕ РЕАЛИЗАЦИЯ</div>
     <h1>От обращения<br>к <em>проверенному ответу.</em></h1>
     <p class="lead">Один агент с явным графом шагов. PostgreSQL сохраняет очередь и диалог, RAG находит нормы, инструменты возвращают разрешённые факты, проверка отделяет готовый ответ от уточнения и передачи оператору.</p>

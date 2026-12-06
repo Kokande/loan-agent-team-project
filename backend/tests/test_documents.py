@@ -35,7 +35,7 @@ def test_invalid_chunk_settings_rejected(size, overlap):
 
 def test_load_utf8_preserves_paragraphs_and_removes_nulls(tmp_path):
     path = tmp_path / "regulation.md"
-    path.write_text("\ufeffПункт 1.\x00\r\n\r\nПункт 2.", encoding="utf-8")
+    path.write_bytes("\ufeffПункт 1.\x00\r\n\r\nПункт 2.".encode("utf-8"))
     assert load_pages(path) == [Page("Пункт 1.\n\nПункт 2.")]
 
 
