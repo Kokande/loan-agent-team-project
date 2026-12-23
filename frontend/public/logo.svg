@@ -1,5 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44" fill="none">
-  <rect width="44" height="44" rx="14" fill="#006c5b"/>
-  <path d="M10 16a5 5 0 0 1 5-5h14a5 5 0 0 1 5 5v10a5 5 0 0 1-5 5h-9l-6 4v-4a5 5 0 0 1-4-5Z" fill="#eafff6"/>
-  <path d="m15 24 5-5 4 3 5-6" stroke="#00826a" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <defs>
+    <linearGradient id="sky" x1="5" y1="0" x2="36" y2="44" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#8998fc"/>
+      <stop offset=".56" stop-color="#ff9bba"/>
+      <stop offset="1" stop-color="#ffcf9f"/>
+    </linearGradient>
+  </defs>
+  <circle cx="22" cy="22" r="22" fill="url(#sky)"/>
+  <path d="M10 16a5 5 0 0 1 5-5h14a5 5 0 0 1 5 5v10a5 5 0 0 1-5 5h-9l-6 4v-4a5 5 0 0 1-4-5Z" fill="#1e1b26"/>
+  <path d="m15 24 5-5 4 3 5-6" stroke="#ffcad0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

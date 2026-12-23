@@ -5,32 +5,9 @@ import type { Events, Mode } from './api'
 import { maxLength } from './conversation'
 import type { Turn } from './conversation'
 import { useChat } from './useChat'
+import { Icon } from './Icon'
+import { Workspace } from './Workspace'
 import './styles.css'
-
-const paths = {
-  new: 'M12 5H6a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-6 M17 4l3 3 M9 15l1-4 8-8a2.1 2.1 0 0 1 3 3l-8 8-4 1Z',
-  documents: 'M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9L13 2ZM13 2v7h7M8 13h8m-8 4h5',
-  steps: 'M8 5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M8 3h8v4H8zM8 14l3 3 5-6',
-  support: 'M3 14v-2a9 9 0 0 1 18 0v5a4 4 0 0 1-4 4h-4M5 12h2v6H5a2 2 0 0 1-2-2v-2a2 2 0 0 1 2-2Zm14 0h-2v6h2a2 2 0 0 0 2-2v-2a2 2 0 0 0-2-2Z',
-  diagonal: 'M6 18 18 6M6 6h12v12',
-  send: 'M12 20V4M5 11l7-7 7 7',
-  lock: 'M7 10V7a5 5 0 0 1 10 0v3M6 10h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2ZM12 14v3',
-}
-
-function Icon({ name }: { name: keyof typeof paths }) {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none"
-      stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-      <path d={paths[name]} />
-    </svg>
-  )
-}
-
-const prompts = [
-  { icon: 'documents', text: 'Какие документы нужны для заявки?' },
-  { icon: 'steps', text: 'Как проходит рассмотрение заявки?' },
-  { icon: 'support', text: 'Свяжите меня с оператором' },
-] as const
 
 const modes = { demo: 'Учебный режим', rag: 'Поиск по документам', agent: 'ИИ-агент' }
 const stages = {
@@ -105,6 +82,7 @@ function App() {
   const input = useRef<HTMLTextAreaElement>(null)
   const transcript = useRef<HTMLDivElement>(null)
   const atBottom = useRef(true)
+  const started = turns.length > 0
   const closed = state === 'closed'
 
   useEffect(() => {
@@ -131,13 +109,14 @@ function App() {
   }, [turns, handoff, readError])
 
   useEffect(() => {
-    const list = transcript.current!
+    const list = transcript.current
+    if (!list) return
     const observer = new ResizeObserver(() => {
       if (atBottom.current) list.scrollTop = list.scrollHeight
     })
     observer.observe(list)
     return () => observer.disconnect()
-  }, [])
+  }, [started])
 
   useEffect(() => {
     const field = input.current
@@ -151,8 +130,13 @@ function App() {
     if (!text.trim() || closed) return
     atBottom.current = true
     send(text)
-    setDraft('')
     input.current?.focus()
+  }
+
+  function submitDraft() {
+    if (!draft.trim() || closed) return
+    sendMessage(draft)
+    setDraft('')
   }
 
   function newChat() {
@@ -163,81 +147,58 @@ function App() {
   }
 
   return (
-    <div className="workspace">
-      <header className="topbar">
-        <div className="brand">
-          <img src="/logo.svg" alt="" width="40" height="40" />
-          <div>Кредитный помощник<span>Для малого бизнеса</span></div>
+    <Workspace started={started} active={state === 'active'} newChat={newChat} ask={sendMessage}
+      focusInput={() => {
+        if (closed) transcript.current?.scrollTo({ top: transcript.current.scrollHeight })
+        else input.current?.focus()
+      }} offline={!!connectionError}
+      status={connectionError ? 'Нет связи' : mode ? modes[mode] : 'Подключение…'}>
+      {started && <>
+        <header className="conversation-header content">
+          <h1>Кредитный помощник</h1>
+          <button onClick={newChat}><Icon name="new" />Новый чат</button>
+        </header>
+        <div className="transcript" ref={transcript} onScroll={event => {
+          const list = event.currentTarget
+          atBottom.current = list.scrollHeight - list.scrollTop - list.clientHeight < 75
+        }}>
+          <section className="messages content" aria-label="История переписки">
+            {turns.map(turn => <ChatTurn key={turn.id} turn={turn} closed={closed}
+              retry={() => { atBottom.current = true; retry(turn) }} />)}
+            {!closed && <Operator handoff={handoff} />}
+            {readError && <div className="error" role="alert">
+              {readError} <button className="link" onClick={refresh}>Обновить ответы</button>
+            </div>}
+          </section>
         </div>
-        <div className="actions">
-          <span className={`mode${connectionError ? ' disconnected' : ''}`} role="status">
-            {connectionError ? 'Нет связи' : mode ? modes[mode] : 'Подключение…'}
-          </span>
-          <button type="button" className="new-chat" onClick={newChat}
-            title="Начать заново. При обновлении страницы также откроется новый чат.">
-            <Icon name="new" />Новый чат
-          </button>
-        </div>
-      </header>
-
-      <main className="transcript" ref={transcript} onScroll={event => {
-        const list = event.currentTarget
-        atBottom.current = list.scrollHeight - list.scrollTop - list.clientHeight < 75
-      }}>
-        <div className="content">
-          {turns.length ? (
-            <section className="messages" aria-label="История переписки">
-              {turns.map(turn => <ChatTurn key={turn.id} turn={turn} closed={closed}
-                retry={() => { atBottom.current = true; retry(turn) }} />)}
-              {!closed && <Operator handoff={handoff} />}
-              {readError && <div className="error" role="alert">
-                {readError} <button className="link" onClick={refresh}>Обновить ответы</button>
-              </div>}
-            </section>
-          ) : (
-            <section className="welcome">
-              <img className="shop" src="/shop.svg" alt="" width="304" height="152" />
-              <h1>Чем могу помочь?</h1>
-              <p>Задайте вопрос о кредите для бизнеса или выберите тему</p>
-              <div className="prompts">
-                {prompts.map(({ icon, text }) => (
-                  <button type="button" key={icon} onClick={() => sendMessage(text)}>
-                    <span className={`symbol ${icon}`}><Icon name={icon} /></span>
-                    <span>{text}</span>
-                    <Icon name="diagonal" />
-                  </button>
-                ))}
-              </div>
-            </section>
-          )}
-        </div>
-      </main>
+      </>}
 
       <footer className="content">
         {connectionError && <p className="error" role="alert">{connectionError}</p>}
         {closed ? <div className="closed">Диалог закрыт. <button className="link" onClick={newChat}>Новый чат</button></div> :
-          <form className="composer" onSubmit={event => { event.preventDefault(); sendMessage(draft) }}>
-            <textarea aria-label="Сообщение" ref={input} rows={1} value={draft} maxLength={maxLength}
-              placeholder={state === 'human_pending' ? 'Добавьте сообщение к обращению…' : 'Напишите ваш вопрос…'}
-              onChange={event => setDraft(event.target.value)}
-              onKeyDown={event => {
-                if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-                  event.preventDefault()
-                  sendMessage(draft)
-                }
-              }} />
-            <div className="controls">
-              <span>{draft.length > maxLength - 500 ? `${draft.length} / ${maxLength}` :
-                state === 'human_pending' ? 'Сообщения сохраняются без автоматического ответа' :
-                  <span className="keyboard">Enter — отправить <span>·</span> Shift + Enter — новая строка</span>}</span>
-              <button type="submit" className="send" disabled={!draft.trim()} aria-label="Отправить сообщение">
+          <form className="composer glass" onSubmit={event => { event.preventDefault(); submitDraft() }}>
+            <div className="field">
+              <textarea aria-label="Сообщение" ref={input} rows={1} value={draft} maxLength={maxLength}
+                placeholder={state === 'human_pending' ? 'Добавьте сообщение…' : 'Спросите о кредите…'}
+                onChange={event => setDraft(event.target.value)}
+                onKeyDown={event => {
+                  if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                    event.preventDefault()
+                    submitDraft()
+                  }
+                }} />
+              <div className="hint">
+                {draft.length > maxLength - 500 ? `${draft.length} / ${maxLength}` :
+                  state === 'human_pending' ? 'Сообщения сохраняются без автоматического ответа' :
+                    <><Icon name="lock" />Не указывайте персональные данные</>}
+              </div>
+              <button type="submit" className="send" disabled={!draft.trim()} aria-label="Отправить сообщение" title="Отправить (Enter)">
                 <Icon name="send" />
               </button>
             </div>
           </form>}
-        <p className="privacy"><Icon name="lock" />Не указывайте персональные данные</p>
       </footer>
-    </div>
+    </Workspace>
   )
 }
 
