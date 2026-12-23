@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Icon } from './Icon'
+import { History } from './History'
+import type { HistoryProps } from './History'
+import { Mascot, MascotMenu, useMascot } from './Mascot'
+import type { MascotState } from './Mascot'
 
 const questions = [
   'Как проходит рассмотрение заявки?',
@@ -67,10 +71,15 @@ function Clock() {
   )
 }
 
-const titles = { topics: 'Быстрые вопросы', help: 'О чате', support: 'Связь с оператором' }
+const titles = {
+  topics: 'Быстрые вопросы', help: 'О чате', support: 'Связь с оператором',
+  history: 'История чатов', pets: 'Маскоты курса',
+}
 
 interface WorkspaceProps {
   children: ReactNode
+  history: HistoryProps
+  mascot: MascotState
   started: boolean
   active: boolean
   status: string
@@ -80,7 +89,8 @@ interface WorkspaceProps {
   ask: (text: string) => void
 }
 
-export function Workspace({ children, started, active, status, offline, newChat, focusInput, ask }: WorkspaceProps) {
+export function Workspace({ children, started, active, status, offline, newChat, focusInput, ask, history, mascot }: WorkspaceProps) {
+  const { choice, choose } = useMascot()
   const dialog = useRef<HTMLDialogElement>(null)
   const welcome = useRef<HTMLDivElement>(null)
   const [panel, setPanel] = useState<keyof typeof titles>()
@@ -88,7 +98,7 @@ export function Workspace({ children, started, active, status, offline, newChat,
   useEffect(() => {
     if (!panel) return
     const modal = dialog.current!
-    if (!active && panel !== 'help') modal.close()
+    if (!active && (panel === 'topics' || panel === 'support')) modal.close()
     else if (!modal.open) modal.showModal()
   }, [panel, active])
 
@@ -111,10 +121,12 @@ export function Workspace({ children, started, active, status, offline, newChat,
           <Icon name={started ? 'chat' : 'home'} />
         </button>
         <button aria-label="Новый чат" onClick={newChat}><Icon name="new" /></button>
+        <button aria-label="История чатов" onClick={() => setPanel('history')}><Icon name="history" /></button>
         {active && <>
           <button aria-label="Быстрые вопросы" onClick={topics}><Icon name="grid" /></button>
-          <button aria-label="Связь с оператором" onClick={() => setPanel('support')}><Icon name="support" /></button>
+          <button className="contact" aria-label="Связь с оператором" onClick={() => setPanel('support')}><Icon name="support" /></button>
         </>}
+        <button className="pets-button" aria-label="Маскоты курса" onClick={() => setPanel('pets')}><Icon name="pet" /></button>
         <button className="help" aria-label="О чате" onClick={() => setPanel('help')}><Icon name="help" /></button>
         <img src="/logo.svg" alt="Кредитный помощник" width="28" height="28" />
       </nav>
@@ -127,6 +139,7 @@ export function Workspace({ children, started, active, status, offline, newChat,
         </header>}
         {children}
         {!started && <div ref={welcome} className="dashboard content">{suggestions}</div>}
+        {choice !== 'off' && <Mascot key={choice} teacher={choice} select={() => setPanel('pets')} {...mascot} />}
       </main>
       {!started && <Clock />}
 
@@ -136,13 +149,19 @@ export function Workspace({ children, started, active, status, offline, newChat,
           <button className="dismiss" aria-label="Закрыть" onClick={() => dialog.current?.close()}><Icon name="close" /></button>
           {panel === 'topics' ? suggestions : <>
             <h2>{titles[panel]}</h2>
-            {panel === 'support' ? <>
+            {panel === 'pets' ? <MascotMenu choice={choice} choose={next => {
+              choose(next)
+              dialog.current?.close()
+            }} /> : panel === 'history' ? <History {...history} open={chat => {
+              dialog.current?.close()
+              history.open(chat)
+            }} /> : panel === 'support' ? <>
               <p>После запроса на передачу оператору автоматические ответы могут остановиться. Статус обращения появится в чате.</p>
               <button className="confirm" onClick={() => select(operator)}>{operator}</button>
             </> : <>
               <p>Спросите о кредите для бизнеса или выберите готовый вопрос. Помощник покажет источники, если ответ опирается на документы.</p>
               <p>Enter отправляет сообщение, Shift + Enter добавляет строку. Пока помощник отвечает, новые вопросы встают в очередь.</p>
-              <p>Обновление страницы начинает новый чат. Не указывайте персональные данные.</p>
+              <p>Обновление открывает новый чат. Чтобы продолжить прежний, откройте «Историю чатов» в этом браузере. Не указывайте персональные данные.</p>
             </>}
           </>}
         </div>

@@ -111,14 +111,30 @@ class Repository:
             self.event(conn, sid, {"type": "message.accepted", **response})
             return response
 
-    def get(self, principal, session_id, after=0, limit=100):
+    def chats(self, principal, history_id, offset=0, limit=30):
+        with self.connect() as conn:
+            rows = conn.execute("""
+                SELECT s.id AS session_id, s.client_chat_id, s.state AS session_state,
+                       left(first_msg.text, 100) AS title, latest.created_at AS updated_at
+                FROM app.sessions s
+                JOIN app.messages first_msg ON first_msg.session_id=s.id AND first_msg.input_seq=1
+                JOIN app.messages latest ON latest.session_id=s.id AND latest.input_seq=s.input_seq
+                WHERE s.principal_id=%s AND starts_with(s.client_chat_id, %s)
+                ORDER BY latest.created_at DESC, s.id DESC LIMIT %s OFFSET %s
+            """, (principal, f"{history_id}.", limit + 1, offset)).fetchall()
+            return {"chats": rows[:limit], "has_more": len(rows) > limit}
+
+    def get(self, principal, session_id, after=0, limit=100, *, history_id=None):
         with self.connect() as conn:
             conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             session = conn.execute(
                 "SELECT * FROM app.sessions WHERE id=%s AND principal_id=%s",
                 (session_id, principal),
             ).fetchone()
-            if not session:
+            if not session or (
+                history_id is not None
+                and not session["client_chat_id"].startswith(f"{history_id}.")
+            ):
                 raise StoreError(404, "session_not_found")
             if after > session["event_seq"]:
                 raise StoreError(422, "cursor_ahead")
@@ -127,6 +143,19 @@ class Repository:
                 ORDER BY event_id LIMIT %s
             """, (session_id, after, limit + 1)).fetchall()
             events = [row["payload"] for row in rows[:limit]]
+            if history_id is not None:
+                # Дополняем только текущую страницу, не копируя тексты в журнал событий.
+                accepted = {e["message_id"]: e for e in events if e["type"] == "message.accepted"}
+                if accepted:
+                    messages = conn.execute("""
+                        SELECT id, client_message_id, text FROM app.messages
+                        WHERE session_id=%s AND id=ANY(%s::uuid[])
+                    """, (session_id, list(accepted))).fetchall()
+                    for message in messages:
+                        event = accepted[str(message["id"])]
+                        event.update(
+                            client_message_id=message["client_message_id"], text=message["text"],
+                        )
             runs = conn.execute("""
                 SELECT id,status FROM app.runs WHERE session_id=%s
                 AND status IN ('queued','running') ORDER BY input_seq

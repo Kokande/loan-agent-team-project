@@ -22,8 +22,12 @@ class RepositoryStub:
         self.calls.append((owner, body))
         return dict(session_id=uuid4(), message_id=uuid4(), run_id=uuid4(), status="queued")
 
-    def get(self, owner, sid, after, limit):
+    def get(self, owner, sid, after, limit, *, history_id=None):
         raise StoreError(404, "session_not_found")
+
+    def chats(self, owner, history_id, offset, limit):
+        self.calls.append((owner, history_id, offset, limit))
+        return {"chats": [], "has_more": False}
 
 
 def client():
@@ -58,3 +62,19 @@ def test_get_validates_cursor_and_does_not_expose_foreign_sessions():
     assert api.get("/api/v1/info").status_code == 401
     assert api.get("/api/v1/info", headers=headers).json() == {"mode": "agent"}
     assert api.get("/openapi.json").status_code == 200
+
+
+def test_history_requires_owner_and_browser_identifier():
+    api, repo = client()
+    headers = {"Authorization": f"Bearer {TOKEN}"}
+    url = "/api/v1/chats"
+    assert api.get(url).status_code == 401
+    assert api.get(url, headers=headers).status_code == 422
+    assert api.get(url, headers={**headers, "X-Chat-History": "%"}).status_code == 422
+    history_id = uuid4()
+    headers["X-Chat-History"] = str(history_id)
+    assert api.get(url + "?offset=-1", headers=headers).status_code == 422
+    response = api.get(url + "?offset=2&limit=5", headers=headers)
+    assert response.json() == {"chats": [], "has_more": False}
+    assert response.headers["cache-control"] == "no-store"
+    assert repo.calls == [("test", history_id, 2, 5)]

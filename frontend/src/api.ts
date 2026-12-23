@@ -30,7 +30,16 @@ type ChatEvent =
   | Answer
   | { type: 'run.started' | 'run.retrying'; run_id: string }
   | { type: 'run.failed'; run_id: string; error_code: string }
-  | { type: 'message.accepted' | 'handoff.updated' | 'session.closed' }
+  | { type: 'message.accepted'; client_message_id: string; run_id: string | null; text: string }
+  | { type: 'handoff.updated' | 'session.closed' }
+
+export interface SavedChat {
+  client_chat_id: string
+  session_id: string
+  session_state: Events['session_state']
+  title: string
+  updated_at: string
+}
 
 export interface Events {
   session_state: 'active' | 'human_pending' | 'closed'
@@ -60,11 +69,16 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, signal: AbortSignal, body?: object): Promise<T> {
+async function request<T>(path: string, signal: AbortSignal, body?: object, historyId?: string): Promise<T> {
   const response = await fetch(`/api/v1${path}`, {
     method: body ? 'POST' : 'GET',
-    headers: { 'X-Chat-Client': 'web', ...(body && { 'Content-Type': 'application/json' }) },
+    headers: {
+      'X-Chat-Client': 'web',
+      ...(historyId && { 'X-Chat-History': historyId }),
+      ...(body && { 'Content-Type': 'application/json' }),
+    },
     body: body && JSON.stringify(body),
+    keepalive: !!body,
     cache: 'no-store',
     signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
   })
@@ -79,9 +93,13 @@ export const agent = {
     })
   },
 
-  get(sessionId: string, after: number, signal: AbortSignal) {
+  chats(historyId: string, offset: number, signal: AbortSignal) {
+    return request<{ chats: SavedChat[]; has_more: boolean }>(`/chats?offset=${offset}`, signal, undefined, historyId)
+  },
+
+  get(sessionId: string, after: number, signal: AbortSignal, historyId?: string) {
     const query = new URLSearchParams({ session_id: sessionId, after_event_id: String(after) })
-    return request<Events>(`/get?${query}`, signal)
+    return request<Events>(`/get?${query}`, signal, undefined, historyId)
   },
 
   info(signal: AbortSignal) {

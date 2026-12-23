@@ -1,5 +1,5 @@
 import { agent, ApiError } from './api.ts'
-import type { Answer, Events } from './api.ts'
+import type { Answer, Events, SavedChat } from './api.ts'
 
 export const maxLength = 8000
 
@@ -17,6 +17,7 @@ export interface Chat {
   state: Events['session_state']
   handoff: Events['handoff']
   readError?: string
+  restoring?: boolean
 }
 
 export const emptyChat: Chat = { turns: [], state: 'active', handoff: null }
@@ -50,10 +51,26 @@ function applyEvents(turn: Turn, page: Events): Turn {
   return turn
 }
 
+function mergeEvents(turns: Turn[], page: Events) {
+  const byId = new Map(turns.map(turn => [turn.id, turn]))
+  for (const event of page.events) {
+    if (event.type !== 'message.accepted' || !event.client_message_id) continue
+    const existing = byId.get(event.client_message_id)
+    if (existing && existing.stage !== 'offline') continue
+    byId.set(event.client_message_id, {
+      id: event.client_message_id, text: event.text, runId: event.run_id,
+      stage: event.run_id ? 'queued' : 'held',
+    })
+  }
+  return Array.from(byId.values(), turn => applyEvents(turn, page))
+}
+
 // Один курсор на диалог. POST и чтение событий не обгоняют друг друга.
 export class Conversation {
   private chat: Chat = emptyChat
-  private clientId = crypto.randomUUID()
+  readonly clientId: string
+  private historyId?: string
+  private leaving = false
   private sessionId: string | null = null
   private controller = new AbortController()
   private cursor = 0
@@ -61,8 +78,14 @@ export class Conversation {
   private timer?: ReturnType<typeof setTimeout>
   private notify: (chat: Chat) => void
 
-  constructor(notify: (chat: Chat) => void) {
+  constructor(notify: (chat: Chat) => void, historyId?: string, saved?: SavedChat) {
     this.notify = notify
+    this.historyId = historyId
+    this.clientId = saved?.client_chat_id ?? (historyId ? historyId + '.' : '') + crypto.randomUUID()
+    if (saved) {
+      this.sessionId = saved.session_id
+      this.update({ state: saved.session_state, restoring: true })
+    }
   }
 
   private update(fields: Partial<Chat>) {
@@ -73,7 +96,7 @@ export class Conversation {
 
   send(text: string) {
     text = text.trim()
-    if (!text || text.length > maxLength || this.chat.state === 'closed') return
+    if (!text || text.length > maxLength || this.chat.state === 'closed' || this.chat.restoring) return
     const turn: Turn = { id: crypto.randomUUID(), text, stage: 'sending' }
     this.update({ turns: [...this.chat.turns, turn] })
     void this.sync()
@@ -119,16 +142,17 @@ export class Conversation {
           await this.submit(next)
           continue
         }
-        if (!this.sessionId) return
-        const page = await agent.get(this.sessionId, this.cursor, this.controller.signal)
+        if (!this.sessionId || this.leaving) return
+        const page = await agent.get(this.sessionId, this.cursor, this.controller.signal, this.historyId)
         this.cursor = page.next_event_id
         this.update({
           state: page.session_state, handoff: page.handoff, readError: undefined,
-          turns: this.chat.turns.map(turn => applyEvents(turn, page)),
+          restoring: this.chat.restoring && page.has_more,
+          turns: mergeEvents(this.chat.turns, page),
         })
         if (page.has_more) continue
         const awaiting = this.chat.turns.some(t => ['queued', 'running', 'retrying'].includes(t.stage))
-        if (awaiting || page.handoff?.status === 'pending' || page.handoff?.status === 'sending') {
+        if (!this.leaving && (awaiting || page.handoff?.status === 'pending' || page.handoff?.status === 'sending')) {
           this.timer = setTimeout(() => void this.sync(), 1000)
         }
         return
@@ -140,6 +164,13 @@ export class Conversation {
       // Пользователь мог отправить следующий вопрос, пока выполнялся GET.
       if (this.chat.turns.some(t => t.stage === 'sending')) void this.sync()
     }
+  }
+
+  leave() {
+    // При переключении завершаем передачу уже введённых вопросов, но не опрашиваем старый чат.
+    if (!this.chat.turns.some(t => t.stage === 'sending')) return this.dispose()
+    this.notify = () => {}
+    this.leaving = true
   }
 
   dispose() {

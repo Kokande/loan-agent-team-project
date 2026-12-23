@@ -153,9 +153,13 @@ Invoke-RestMethod -Uri "http://127.0.0.1:8000/api/v1/get?session_id=$sessionId&a
 
 - `text` — 1–8000 символов после удаления крайних пробелов; идентификаторы клиента — 1–100 букв, цифр, `_`, `-`, `.`.
 - Первый запрос с `session_id: null` создаёт или находит сессию по `(principal_id, client_chat_id)`.
-- Веб-клиент хранит `client_chat_id` в памяти вкладки и меняет его при обновлении страницы или создании нового чата.
+- Веб-клиент формирует `client_chat_id` из двух UUID через точку. Первый задаёт список чатов браузера, второй идентифицирует диалог. Новый чат получает новый второй UUID. При продолжении восстанавливаются оба идентификатора и `session_id`.
 - Повтор `(session, client_message_id)` с тем же нормализованным текстом возвращает те же идентификаторы и текущий статус запуска. Иной текст с прежним ключом — 409.
 - Подтверждение: `{session_id, message_id, run_id, status}`. В `human_pending` новые сообщения сохраняются со `status: awaiting_operator` и `run_id: null`.
+
+### GET `/api/v1/chats`
+
+Запрос требует Bearer-токен и заголовок `X-Chat-History` с UUID списка браузера. Параметр `offset` начинается с 0, `limit` от 1 до 100, по умолчанию 30. Ответ содержит `chats` и `has_more`. У каждой записи есть `session_id`, `client_chat_id`, `session_state`, `title` и `updated_at`. Выборка ограничена субъектом токена и префиксом идентификатора чата. Время последнего входящего сообщения определяет порядок от новых к старым.
 
 ### GET `/api/v1/get`
 
@@ -167,7 +171,7 @@ Invoke-RestMethod -Uri "http://127.0.0.1:8000/api/v1/get?session_id=$sessionId&a
 
 | Тип | Содержимое |
 | --- | --- |
-| `message.accepted` | Идентификаторы сообщения и запуска, статус приёма |
+| `message.accepted` | Идентификаторы сообщения и запуска, статус приёма. С заголовком `X-Chat-History` также возвращаются `client_message_id` и `text` из таблицы сообщений. Несовпадение UUID списка с префиксом чата даёт 404 |
 | `run.started` | run_id, номер attempt |
 | `run.retrying` | run_id, безопасный error_code, retryable=true |
 | `assistant.message` | run_id, reply_to_message_id, outcome, text, citations |

@@ -6,7 +6,7 @@ from typing import Annotated
 from uuid import UUID
 
 import psycopg
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -71,12 +71,24 @@ def create_app(settings=None, repository=None):
     def invoke(body: InvokeRequest, owner: Annotated[str, Depends(principal)]):
         return repo.invoke(owner, body)
 
+    @app.get("/api/v1/chats")
+    def chats(
+        response: Response, owner: Annotated[str, Depends(principal)],
+        x_chat_history: Annotated[UUID, Header()],
+        offset: Annotated[int, Query(ge=0)] = 0,
+        limit: Annotated[int, Query(ge=1, le=100)] = 30,
+    ):
+        response.headers["Cache-Control"] = "no-store"
+        return repo.chats(owner, x_chat_history, offset, limit)
+
     @app.get("/api/v1/get")
     def get_events(
-        session_id: UUID, owner: Annotated[str, Depends(principal)],
+        response: Response, session_id: UUID, owner: Annotated[str, Depends(principal)],
         after_event_id: Annotated[int, Query(ge=0)] = 0,
         limit: Annotated[int, Query(ge=1, le=100)] = 100,
+        x_chat_history: Annotated[UUID | None, Header()] = None,
     ):
-        return repo.get(owner, session_id, after_event_id, limit)
+        response.headers["Cache-Control"] = "no-store"
+        return repo.get(owner, session_id, after_event_id, limit, history_id=x_chat_history)
 
     return app

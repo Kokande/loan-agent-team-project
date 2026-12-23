@@ -26,6 +26,51 @@ function setup(t, replies) {
   return { conversation, requests, updates, last: () => updates.at(-1) }
 }
 
+test('Возврат в чат читает страницы без повторной отправки и сохраняет связь с сессией', async t => {
+  const saved = { session_id: 'old', client_chat_id: 'browser.old', session_state: 'active' }
+  const event = { type: 'message.accepted', client_message_id: 'first', text: 'Вопрос', run_id: 'a' }
+  const calls = []
+  const replies = [
+    page(1, [event], { has_more: true }), page(3, [answer('a')]),
+    { ...accepted('b'), session_id: 'old' },
+    page(6, [event, answer('a'), answer('b')]),
+  ]
+  let last
+  const conversation = new Conversation(chat => { last = chat }, 'browser', saved)
+  t.after(() => conversation.dispose())
+  t.mock.method(globalThis, 'fetch', async (path, options) => {
+    calls.push({ path, options })
+    return Response.json(replies.shift())
+  })
+  assert.ok(last.restoring)
+  await conversation.sync()
+  assert.equal(calls.length, 2)
+  assert.equal(calls[0].options.headers['X-Chat-History'], 'browser')
+  assert.match(calls[1].path, /session_id=old&after_event_id=1/)
+  assert.equal(last.restoring, false)
+  assert.equal(last.turns[0].answer.citations[0].title, 'Пример')
+  conversation.send('Продолжение')
+  await setImmediate()
+  const next = JSON.parse(calls[2].options.body)
+  assert.equal(next.client_chat_id, saved.client_chat_id)
+  assert.equal(next.session_id, saved.session_id)
+  assert.deepEqual(last.turns.map(t => t.text), ['Вопрос', 'Продолжение'])
+  assert.equal(last.turns[1].answer.text, 'Ответ b')
+})
+
+test('Смена диалога не прерывает передачу уже введённых вопросов', async t => {
+  const delayed = Promise.withResolvers()
+  const { conversation, requests, updates } = setup(t, [delayed.promise, accepted('b')])
+  conversation.send('Первый')
+  conversation.send('Второй')
+  conversation.leave()
+  const count = updates.length
+  delayed.resolve(accepted('a'))
+  await setImmediate()
+  assert.deepEqual(requests.map(r => r.body.text), ['Первый', 'Второй'])
+  assert.equal(updates.length, count)
+})
+
 test('FIFO, несколько страниц, статусы и привязка ответа к run_id', async t => {
   const { conversation, requests, updates, last } = setup(t, [
     accepted('a'), accepted('b'),

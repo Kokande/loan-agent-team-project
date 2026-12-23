@@ -61,6 +61,35 @@ def test_initialize_is_repeatable_and_ready(repo):
     repo.ready()
 
 
+def test_browser_history_scopes_titles_and_replays_questions(repo):
+    browser, other = uuid4(), uuid4()
+    chat = f"{browser}.{uuid4()}"
+    first = accept(repo, chat=chat)
+    second = accept(repo, chat=f"{browser}.{uuid4()}")
+    accept(repo, chat=chat, owner="other")
+    accept(repo, chat=f"{other}.{uuid4()}")
+    accept(repo, chat="cli")
+    sid = first["session_id"]
+    repo.invoke("owner", request("m2", chat, "Следующий вопрос", sid))
+    api = TestClient(create_app(repo.settings, repo))
+    headers = {"Authorization": f"Bearer {repo.settings.api_tokens['owner']}",
+               "X-Chat-History": str(browser)}
+    page = api.get("/api/v1/chats?limit=1", headers=headers).json()
+    assert page["has_more"] and page["chats"][0]["session_id"] == str(sid)
+    assert page["chats"][0]["title"] == "Учебный вопрос"
+    rest = api.get("/api/v1/chats?offset=1", headers=headers).json()
+    assert not rest["has_more"]
+    assert [c["session_id"] for c in rest["chats"]] == [str(second["session_id"])]
+    url = f"/api/v1/get?session_id={sid}"
+    assert api.get(url, headers={**headers, "X-Chat-History": str(other)}).status_code == 404
+    assert "text" not in repo.get("owner", sid)["events"][0]
+    response = api.get(url + "&after_event_id=1", headers=headers)
+    assert response.headers["cache-control"] == "no-store"
+    events = response.json()["events"]
+    assert len(events) == 1 and events[0]["client_message_id"] == "m2"
+    assert events[0]["text"] == "Следующий вопрос"
+
+
 def test_concurrent_first_post_is_idempotent_and_conflicts_are_rejected(repo):
     with ThreadPoolExecutor(max_workers=4) as pool:
         results = list(pool.map(lambda _: accept(repo), range(8)))

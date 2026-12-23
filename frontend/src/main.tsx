@@ -7,6 +7,7 @@ import type { Turn } from './conversation'
 import { useChat } from './useChat'
 import { Icon } from './Icon'
 import { Workspace } from './Workspace'
+import { mascotPose } from './Mascot'
 import './styles.css'
 
 const modes = { demo: 'Учебный режим', rag: 'Поиск по документам', agent: 'ИИ-агент' }
@@ -75,15 +76,16 @@ function Operator({ handoff }: { handoff: Events['handoff'] }) {
 }
 
 function App() {
-  const { turns, state, handoff, send, retry, reset, readError, refresh } = useChat()
+  const { turns, state, handoff, send, retry, reset, readError, refresh, history, restoring } = useChat()
   const [draft, setDraft] = useState('')
   const [mode, setMode] = useState<Mode>()
   const [connectionError, setConnectionError] = useState('')
   const input = useRef<HTMLTextAreaElement>(null)
   const transcript = useRef<HTMLDivElement>(null)
   const atBottom = useRef(true)
-  const started = turns.length > 0
+  const started = !!restoring || turns.length > 0
   const closed = state === 'closed'
+  const last = turns.at(-1)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -147,7 +149,15 @@ function App() {
   }
 
   return (
-    <Workspace started={started} active={state === 'active'} newChat={newChat} ask={sendMessage}
+    <Workspace started={started} active={!restoring && state === 'active'} newChat={newChat} ask={sendMessage}
+      mascot={{ pose: mascotPose(last, !!draft, !!(connectionError || readError), !!restoring),
+        answerId: last?.answer?.run_id }}
+      history={{ ...history, open: saved => {
+        if (saved.client_chat_id === history.currentId) return refresh()
+        atBottom.current = true
+        setDraft('')
+        reset(saved)
+      } }}
       focusInput={() => {
         if (closed) transcript.current?.scrollTo({ top: transcript.current.scrollHeight })
         else input.current?.focus()
@@ -175,7 +185,8 @@ function App() {
 
       <footer className="content">
         {connectionError && <p className="error" role="alert">{connectionError}</p>}
-        {closed ? <div className="closed">Диалог закрыт. <button className="link" onClick={newChat}>Новый чат</button></div> :
+        {restoring ? !readError && <div className="closed" role="status">Загружаю переписку…</div> :
+          closed ? <div className="closed">Диалог закрыт. <button className="link" onClick={newChat}>Новый чат</button></div> :
           <form className="composer glass" onSubmit={event => { event.preventDefault(); submitDraft() }}>
             <div className="field">
               <textarea aria-label="Сообщение" ref={input} rows={1} value={draft} maxLength={maxLength}

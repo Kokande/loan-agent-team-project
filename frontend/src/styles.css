@@ -392,6 +392,27 @@ dialog.topics { width: min(100% - 2rem, var(--width)); background: transparent; 
 .topics .dismiss { background: #fff; top: 0; right: .5rem; }
 .topics .suggestions { background: #f1f1f5ac; }
 
+dialog.history { width: min(100% - 2rem, 29rem); }
+.saved-chats { margin-top: 1rem; max-height: 62dvh; overflow-y: auto; scrollbar-width: thin; }
+.saved-chats > button:not(.link) {
+  display: flex;
+  align-items: center;
+  gap: .8rem;
+  width: 100%;
+  padding: .9rem .78rem;
+  border-radius: 1rem;
+  text-align: left;
+  outline-offset: -3px;
+}
+.saved-chats button[aria-current=true] { background: #ffdee0; }
+.saved-chats button:hover { background: #e6e6ef; }
+.saved-chats span { min-width: 0; flex: 1; }
+.saved-chats strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .94rem; }
+.saved-chats small { font-size: .78rem; color: #525260; }
+.saved-chats svg { color: #525260; }
+.saved-chats p { margin: .6rem .15rem; }
+.saved-chats .link { padding: .6rem; }
+
 @media (max-width: 75rem) {
   .clock { display: none; }
 }
