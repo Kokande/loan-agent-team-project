@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="920" viewBox="0 0 1040 920" role="img" aria-labelledby="title desc">
+<title id="title">Предлагаемая архитектура backend-агента</title>
+<desc id="desc">Frontend взаимодействует с FastAPI через invoke и get. API записывает сообщения и читает события из PostgreSQL. Worker получает аренду сессии и запускает граф. Граф использует RAG, генеративную модель и инструменты. События, ответы и outbox сохраняются в PostgreSQL. Передача оператору идёт через обработчик outbox.</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1L9 5L1 9Z" fill="#426c58"/></marker><style>
+text{font-family:"Segoe UI",Arial,sans-serif;font-size:18px;fill:#172e29}.head{font-size:22px;font-weight:600}.small{font-size:16px;fill:#52675a}.mono{font-family:Consolas,monospace;font-size:16px;fill:#285d48}.box{fill:#fff;stroke:#95b39f;stroke-width:1.5}.edge{stroke:#426c58;stroke-width:2;fill:none;marker-end:url(#arrow)}.both{marker-start:url(#arrow)}.light{fill:#e5f1e8}.muted-light{fill:#bfd4c8}
+</style></defs>
+<rect width="1040" height="920" fill="#fbfcfa"/>
+<text x="40" y="32" class="small">ПРОЕКТ РЕШЕНИЯ · КОМПОНЕНТЫ И ПРОЦЕССЫ</text>
+<rect class="box" x="40" y="60" width="260" height="100" rx="9"/>
+<text x="60" y="95" class="head">Frontend · чат</text><text x="60" y="124" class="small">Приём сообщений и polling</text><text x="60" y="148" class="small">Доступ к БД через backend</text>
+<rect class="box" x="660" y="60" width="340" height="100" rx="9"/>
+<text x="680" y="95" class="head">FastAPI · процесс API</text><text x="680" y="124" class="small">Авторизация, DTO, дедупликация</text><text x="680" y="148" class="mono">POST invoke · GET get</text>
+<path class="edge both" d="M302 110H658"/>
+<text x="480" y="88" text-anchor="middle" class="small">сообщения / события</text>
+<text x="480" y="143" text-anchor="middle" class="small">202 после commit</text>
+
+<rect x="30" y="235" width="605" height="365" rx="12" fill="#edf4ee" stroke="#c7d9cb"/>
+<text x="50" y="265" class="small">BACKEND · ПРОЦЕСС WORKER</text>
+<rect class="box" x="60" y="290" width="280" height="95" rx="9"/>
+<text x="80" y="323" class="head">Исполнитель очереди</text><text x="80" y="351" class="small">FIFO по сессии · lease</text><text x="80" y="376" class="small">Heartbeat · fencing · повторы</text>
+<rect x="60" y="455" width="545" height="115" rx="9" fill="#172e29"/>
+<text x="80" y="490" class="head light">Граф одного обращения</text><text x="80" y="520" class="small muted-light">Контекст · маршрут · факты · черновик · проверка</text><text x="80" y="548" class="small muted-light">Ответ / уточнение / запрос передачи / ошибка</text>
+<path class="edge" d="M200 387V453"/>
+<text x="217" y="427" class="small">запуск с ограниченным бюджетом</text>
+
+<rect class="box" x="700" y="290" width="300" height="160" rx="9"/>
+<text x="720" y="325" class="head">PostgreSQL · app.*</text><text x="720" y="357" class="mono">sessions · messages · runs</text><text x="720" y="384" class="mono">events · evidence · outbox</text><text x="720" y="411" class="small">История и очередь на диске</text><text x="720" y="435" class="small">+ checkpoints выбранного адаптера</text>
+<path class="edge both" d="M830 162V288"/>
+<text x="845" y="210" class="small">приём /</text><text x="845" y="235" class="small">чтение событий</text>
+<path class="edge both" d="M342 337H698"/>
+<text x="510" y="318" text-anchor="middle" class="small">аренда сессии</text>
+<path class="edge" d="M607 520H850V452"/>
+<text x="700" y="546" class="small">ответ + событие:</text><text x="700" y="571" class="small">одна транзакция</text>
+
+<path class="edge both" d="M145 572V688"/>
+<path class="edge both" d="M350 572V688"/>
+<path class="edge both" d="M555 572V688"/>
+<text x="145" y="646" text-anchor="middle" class="small">доказательства</text><text x="350" y="646" text-anchor="middle" class="small">генерация</text><text x="555" y="646" text-anchor="middle" class="small">факты</text>
+
+<rect x="40" y="690" width="200" height="155" rx="9" fill="#e3f0e5" stroke="#508965" stroke-width="2"/>
+<text x="58" y="722" class="head">RAG · есть</text><text x="58" y="752" class="mono">src/rag</text><text x="58" y="782" class="small">pgvector · rag.*</text><text x="58" y="809" class="small">Ollama / API</text><text x="58" y="834" class="small">Эмбеддинги</text>
+<rect class="box" x="265" y="690" width="190" height="155" rx="9"/>
+<text x="283" y="722" class="head">LLM-адаптер</text><text x="283" y="754" class="small">Маршрут</text><text x="283" y="781" class="small">Черновик и критик</text><text x="283" y="811" class="small">Модель ещё</text><text x="283" y="835" class="small">не выбрана</text>
+<rect class="box" x="480" y="690" width="210" height="155" rx="9"/>
+<text x="498" y="722" class="head">Инструменты</text><text x="498" y="754" class="small">Только чтение</text><text x="498" y="782" class="small">Права и схемы</text><text x="498" y="810" class="small">Адаптер клиентской</text><text x="498" y="834" class="small">БД / сервиса</text>
+<rect class="box" x="745" y="690" width="255" height="155" rx="9"/>
+<text x="765" y="722" class="head">Доставка оператору</text><text x="765" y="754" class="small">Обработчик outbox</text><text x="765" y="782" class="small">Идемпотентная доставка</text><text x="765" y="810" class="small">Подтверждение ticket_id</text><text x="765" y="834" class="small">Внешняя система</text>
+<path class="edge both" d="M970 452V688"/>
+<text x="954" y="616" text-anchor="end" class="small">запрос / статус</text>
+<text x="40" y="885" class="small">API и worker используют один Python-проект. Каждый сетевой вызов имеет таймаут.</text>
+<text x="40" y="910" class="small">Модель не получает произвольный SQL, права доступа или управление очередью.</text>
+</svg>

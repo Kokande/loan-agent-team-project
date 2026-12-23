@@ -11,3 +11,5 @@ node_modules/
 *.tsbuildinfo
 data/regulations/*
 !data/regulations/.gitkeep
+data/certs/*
+!data/certs/.gitkeep

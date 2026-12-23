@@ -6,10 +6,9 @@
 
 ### Локальный режим (по умолчанию)
 
-Из корня проекта, при `RAG_EMBEDDING_PROVIDER=ollama`:
+Из корня проекта, при `RAG_EMBEDDING_PROVIDER=ollama`. Если `.env` отсутствует, создайте его командой `python scripts/init_local_env.py`. Существующие значения сохраните.
 
 ```bash
-cp .env.example .env
 docker compose up -d db ollama
 docker compose exec ollama ollama pull bge-m3
 docker compose run --rm rag init-db
@@ -17,11 +16,11 @@ docker compose run --rm rag init-db
 
 Первое скачивание модели требует интернета и места на диске. По умолчанию используются локальные эмбеддинги [bge-m3 через Ollama](https://ollama.com/library/bge-m3); платный API не нужен. БД и модель сохраняются в Docker volumes. Порты БД и Ollama доступны только на localhost. `rag` — CLI-контейнер, запускаемый по команде, а не постоянный HTTP-сервис.
 
-Ollama включена в профиль `local`. Команда выше запускает её явно; альтернативный запуск — `docker compose --profile local up -d`. CLI зависит только от БД, поэтому для локального режима сначала запусти Ollama указанной командой.
+Ollama включена в профиль `local`. Команда выше запускает её явно; альтернативный запуск только инфраструктуры RAG — `docker compose --profile local up -d db ollama`. CLI зависит только от БД, поэтому для локального режима сначала запусти Ollama указанной командой. Запуск всего backend-агента с API и worker описан в [BACKEND.md](BACKEND.md).
 
 ### Облачный режим
 
-Скопируй `.env.example` в `.env` и замени параметры эмбеддингов:
+Создайте `.env` при необходимости, как в локальном режиме, и замените параметры эмбеддингов.
 
 ```dotenv
 RAG_EMBEDDING_PROVIDER=api
