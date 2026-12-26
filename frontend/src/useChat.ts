@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useReducer, useRef, useState } from 'react'
 import type { SavedChat } from './api'
 import { Conversation, emptyChat } from './conversation'
 import type { Turn } from './conversation'
@@ -20,6 +20,7 @@ function browserHistory() {
 
 export function useChat() {
   const [history] = useState(browserHistory)
+  const [revision, refreshHistory] = useReducer((n: number) => n + 1, 0)
   const [chat, setChat] = useState(emptyChat)
   const session = useRef<Conversation | null>(null)
   const [currentId, setCurrentId] = useState<string>()
@@ -32,19 +33,19 @@ export function useChat() {
     setCurrentId(saved?.client_chat_id)
     setChat(emptyChat)
     if (saved) {
-      session.current = new Conversation(setChat, history.id, saved)
+      session.current = new Conversation(setChat, history.id, saved, refreshHistory)
       void session.current.sync()
     }
   }
 
   function send(text: string) {
-    session.current ??= new Conversation(setChat, history.id)
+    session.current ??= new Conversation(setChat, history.id, undefined, refreshHistory)
     setCurrentId(session.current.clientId)
     session.current.send(text)
   }
 
   return {
-    ...chat, send, reset, history: { ...history, currentId },
+    ...chat, send, reset, history: { ...history, currentId, revision },
     retry: (turn: Turn) => session.current?.retry(turn),
     refresh: () => void session.current?.sync(),
   }

@@ -1,5 +1,4 @@
 .scene { position: relative; }
-.rail .pets-button { color: #ffacb0; }
 .mascot {
   position: absolute;
   z-index: 1;
@@ -54,7 +53,7 @@ dialog.pets { width: min(36rem, 100% - 2rem); }
 .mascot-grid button:last-child { background: #eaeaf0; color: #505161; }
 .mascot-grid button:hover { transform: translateY(-2px); }
 .mascot-grid button[aria-pressed=true] { border-color: #cb5165; background: #ffdedf; }
-@media (max-width: 75rem), (max-height: 36rem) {
+@container chat (max-width: 72rem) or (max-height: 36rem) {
   .mascot {
     width: 5.5rem;
     touch-action: auto;
@@ -71,15 +70,13 @@ dialog.pets { width: min(36rem, 100% - 2rem); }
   .landing:has(.mascot) .welcome { grid-column: 1; padding-inline: 6rem; }
   .conversation .mascot {
     width: 4rem;
-    top: 2.55rem;
+    top: .9rem;
     left: max(1rem, (100% - 50rem) / 2);
     bottom: auto;
   }
-  .conversation:has(.mascot) .conversation-header { padding-left: 4rem; min-height: 6.8rem; }
+  .conversation:has(.mascot) .conversation-header { padding-left: 4rem; min-height: 5.35rem; }
 }
 @media (max-width: 49rem), (max-height: 28rem) {
-  .rail .contact { display: none; }
-  .mode { max-width: calc(100% - 17.5rem); }
   .conversation .mascot { top: .12rem; width: 3.35rem; left: .68rem; }
   .conversation:has(.mascot) .conversation-header { min-height: 4rem; padding-left: 3.5rem; }
 }
@@ -93,15 +90,12 @@ dialog.pets { width: min(36rem, 100% - 2rem); }
   .landing:has(.mascot) .welcome p { font-size: clamp(.72rem, 3.18vw, .94rem); }
 }
 @media (max-width: 31rem) {
-  .rail .current { display: none; }
-  .mode { max-width: calc(100% - 14.8rem); }
   .mascot-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; }
   .mascot-grid .sprite { width: min(100%, 5.3rem); }
   .mascot-grid button { font-size: .8rem; padding-block: .34rem .6rem; }
   .conversation-header h1 { line-height: 1.22; }
 }
 @media (max-width: 23rem) {
-  .mode { max-width: calc(100% - 13.7rem); }
   .landing .mascot { width: 4.2rem; }
   .landing:has(.mascot) .welcome { padding-inline: 1rem 4.6rem; }
 }

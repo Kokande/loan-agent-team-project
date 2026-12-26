@@ -77,10 +77,12 @@ export class Conversation {
   private busy = false
   private timer?: ReturnType<typeof setTimeout>
   private notify: (chat: Chat) => void
+  private onHistoryChange?: () => void
 
-  constructor(notify: (chat: Chat) => void, historyId?: string, saved?: SavedChat) {
+  constructor(notify: (chat: Chat) => void, historyId?: string, saved?: SavedChat, onHistoryChange?: () => void) {
     this.notify = notify
     this.historyId = historyId
+    this.onHistoryChange = onHistoryChange
     this.clientId = saved?.client_chat_id ?? (historyId ? historyId + '.' : '') + crypto.randomUUID()
     if (saved) {
       this.sessionId = saved.session_id
@@ -126,6 +128,7 @@ export class Conversation {
         runId: reply.run_id,
         stage: !reply.run_id ? 'held' : reply.status === 'running' ? 'running' : 'queued',
       })
+      this.onHistoryChange?.()
     } catch (error) {
       this.change(turn, { stage: 'offline', error: errorText(error) })
     }
@@ -144,6 +147,8 @@ export class Conversation {
         }
         if (!this.sessionId || this.leaving) return
         const page = await agent.get(this.sessionId, this.cursor, this.controller.signal, this.historyId)
+        if (this.controller.signal.aborted) return
+        if (this.chat.state !== page.session_state) this.onHistoryChange?.()
         this.cursor = page.next_event_id
         this.update({
           state: page.session_state, handoff: page.handoff, readError: undefined,

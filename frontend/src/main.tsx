@@ -1,7 +1,7 @@
 import { StrictMode, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { agent, ApiError } from './api'
-import type { Events, Mode } from './api'
+import type { Events } from './api'
 import { maxLength } from './conversation'
 import type { Turn } from './conversation'
 import { useChat } from './useChat'
@@ -10,7 +10,6 @@ import { Workspace } from './Workspace'
 import { mascotPose } from './Mascot'
 import './styles.css'
 
-const modes = { demo: 'Учебный режим', rag: 'Поиск по документам', agent: 'ИИ-агент' }
 const stages = {
   sending: 'Отправляю сообщение…',
   queued: 'В очереди…',
@@ -78,7 +77,6 @@ function Operator({ handoff }: { handoff: Events['handoff'] }) {
 function App() {
   const { turns, state, handoff, send, retry, reset, readError, refresh, history, restoring } = useChat()
   const [draft, setDraft] = useState('')
-  const [mode, setMode] = useState<Mode>()
   const [connectionError, setConnectionError] = useState('')
   const input = useRef<HTMLTextAreaElement>(null)
   const transcript = useRef<HTMLDivElement>(null)
@@ -89,9 +87,8 @@ function App() {
 
   useEffect(() => {
     const controller = new AbortController()
-    const check = () => void agent.info(controller.signal).then(({ mode }) => {
+    const check = () => void agent.info(controller.signal).then(() => {
       if (controller.signal.aborted) return
-      setMode(mode)
       setConnectionError('')
     }).catch(error => {
       if (controller.signal.aborted) return
@@ -149,7 +146,7 @@ function App() {
   }
 
   return (
-    <Workspace started={started} active={!restoring && state === 'active'} newChat={newChat} ask={sendMessage}
+    <Workspace started={started} newChat={newChat} ask={sendMessage}
       mascot={{ pose: mascotPose(last, !!draft, !!(connectionError || readError), !!restoring),
         answerId: last?.answer?.run_id }}
       history={{ ...history, open: saved => {
@@ -157,12 +154,7 @@ function App() {
         atBottom.current = true
         setDraft('')
         reset(saved)
-      } }}
-      focusInput={() => {
-        if (closed) transcript.current?.scrollTo({ top: transcript.current.scrollHeight })
-        else input.current?.focus()
-      }} offline={!!connectionError}
-      status={connectionError ? 'Нет связи' : mode ? modes[mode] : 'Подключение…'}>
+      } }}>
       {started && <>
         <header className="conversation-header content">
           <h1>Кредитный помощник</h1>

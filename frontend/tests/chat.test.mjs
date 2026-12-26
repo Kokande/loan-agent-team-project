@@ -12,10 +12,10 @@ const page = (cursor, events, fields = {}) => ({
   next_event_id: cursor, events, session_state: 'active', has_more: false, handoff: null, ...fields,
 })
 
-function setup(t, replies) {
+function setup(t, replies, onHistoryChange) {
   const requests = []
   const updates = []
-  const conversation = new Conversation(chat => updates.push(chat))
+  const conversation = new Conversation(chat => updates.push(chat), undefined, undefined, onHistoryChange)
   t.after(() => conversation.dispose())
   t.mock.method(globalThis, 'fetch', async (path, options) => {
     requests.push({ path, options, body: options.body && JSON.parse(options.body) })
@@ -58,9 +58,28 @@ test('Возврат в чат читает страницы без повтор
   assert.equal(last.turns[1].answer.text, 'Ответ b')
 })
 
+test('Список чатов обновляется после приёма вопроса и смены статуса, без обновлений при опросе', async t => {
+  const changed = t.mock.fn()
+  const { conversation, last } = setup(t, [
+    new Response(null, { status: 503 }),
+    accepted('a'), page(1, []), page(2, [answer('a')]), page(3, [], { session_state: 'closed' }),
+  ], changed)
+  conversation.send('Документы')
+  await setImmediate()
+  assert.equal(changed.mock.callCount(), 0)
+  conversation.retry(last().turns[0])
+  await setImmediate()
+  assert.equal(changed.mock.callCount(), 1)
+  await conversation.sync()
+  assert.equal(changed.mock.callCount(), 1)
+  await conversation.sync()
+  assert.equal(changed.mock.callCount(), 2)
+})
+
 test('Смена диалога не прерывает передачу уже введённых вопросов', async t => {
   const delayed = Promise.withResolvers()
-  const { conversation, requests, updates } = setup(t, [delayed.promise, accepted('b')])
+  const changed = t.mock.fn()
+  const { conversation, requests, updates } = setup(t, [delayed.promise, accepted('b')], changed)
   conversation.send('Первый')
   conversation.send('Второй')
   conversation.leave()
@@ -69,6 +88,7 @@ test('Смена диалога не прерывает передачу уже 
   await setImmediate()
   assert.deepEqual(requests.map(r => r.body.text), ['Первый', 'Второй'])
   assert.equal(updates.length, count)
+  assert.equal(changed.mock.callCount(), 2)
 })
 
 test('FIFO, несколько страниц, статусы и привязка ответа к run_id', async t => {

@@ -102,9 +102,9 @@ export function Mascot({ teacher, select, pose, answerId }: MascotProps) {
   }, [gesture])
 
   useEffect(() => {
-    const reset = () => setPosition(undefined)
-    window.addEventListener('resize', reset)
-    return () => window.removeEventListener('resize', reset)
+    const observer = new ResizeObserver(() => setPosition(undefined))
+    observer.observe(button.current!.parentElement!)
+    return () => observer.disconnect()
   }, [])
 
   const motion = facing ? 'run' : pose === 'idle' && gesture ? gesture : pose
@@ -129,7 +129,7 @@ export function Mascot({ teacher, select, pose, answerId }: MascotProps) {
   }, [motion])
 
   function grab(event: PointerEvent<HTMLButtonElement>) {
-    if (event.button !== 0 || !matchMedia('(min-width: 75.01rem) and (min-height: 36rem)').matches) return
+    if (event.button !== 0 || getComputedStyle(event.currentTarget).touchAction !== 'none') return
     const rect = event.currentTarget.getBoundingClientRect()
     drag.current = { x: event.clientX - rect.left, y: event.clientY - rect.top, moved: false }
     event.currentTarget.setPointerCapture(event.pointerId)
@@ -144,9 +144,10 @@ export function Mascot({ teacher, select, pose, answerId }: MascotProps) {
     if (!origin.moved && Math.hypot(left - rect.left, top - rect.top) < 5) return
     origin.moved = true
     setFacing(event.movementX < 0 ? 'left' : 'right')
+    const bounds = event.currentTarget.parentElement!.getBoundingClientRect()
     setPosition({
-      position: 'fixed', left: Math.max(56, Math.min(left, innerWidth - rect.width)),
-      top: Math.max(0, Math.min(top, innerHeight - rect.height)),
+      left: Math.max(0, Math.min(left - bounds.left, bounds.width - rect.width)),
+      top: Math.max(0, Math.min(top - bounds.top, bounds.height - rect.height)),
     })
   }
 
