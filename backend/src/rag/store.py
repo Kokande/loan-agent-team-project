@@ -54,7 +54,6 @@ class PgVectorStore:
     def _connection(self):
         with psycopg.connect(self.database_url, connect_timeout=10, row_factory=dict_row) as conn:
             self._check_model(conn)
-            register_vector(conn)
             yield conn
 
     def initialize(self) -> None:
@@ -94,6 +93,10 @@ class PgVectorStore:
                 )
             """).format(dimensions=sql.Literal(self.dimensions)))
 
+    def has_chunks(self) -> bool:
+        with self._connection() as conn:
+            return conn.execute("SELECT 1 FROM rag.chunks LIMIT 1").fetchone() is not None
+
     def document_status(self, source: str) -> tuple[str, int] | None:
         with self._connection() as conn:
             row = conn.execute("""
@@ -111,6 +114,7 @@ class PgVectorStore:
             raise ValueError("Документ не содержит чанков")
         validate_vectors(vectors, len(chunks), self.dimensions)
         with self._connection() as conn:
+            register_vector(conn)
             # Сериализует обновления одного source, включая самую первую загрузку.
             conn.execute(
                 "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (metadata.source,),
@@ -140,6 +144,7 @@ class PgVectorStore:
         if top_k <= 0 or (min_score is not None and not -1 <= min_score <= 1):
             raise ValueError("Нужны top_k > 0 и min_score в диапазоне [-1, 1]")
         with self._connection() as conn:
+            register_vector(conn)
             rows = conn.execute("""
                 WITH nearest AS (
                     SELECT source, chunk_index, text, page, embedding <=> %s AS distance
@@ -150,7 +155,8 @@ class PgVectorStore:
                     n.chunk_index, n.text, n.page,
                     greatest(-1.0, least(1.0, 1 - n.distance)) AS score
                 FROM nearest n JOIN rag.documents d USING (source)
-                WHERE greatest(-1.0, least(1.0, 1 - n.distance)) >= %s
+                WHERE n.distance <> 'NaN'::float8
+                  AND greatest(-1.0, least(1.0, 1 - n.distance)) >= %s
                 ORDER BY n.distance, n.source, n.chunk_index
             """, (Vector(vector), top_k, min_score if min_score is not None else -1.0)).fetchall()
             return [SearchResult(**row) for row in rows]

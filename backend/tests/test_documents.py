@@ -53,12 +53,40 @@ def test_load_docx_includes_tables_in_document_order(tmp_path):
     assert "Значение" in text
 
 
+def test_empty_docx_table_does_not_create_indexable_text(tmp_path):
+    document = Document()
+    table = document.add_table(rows=2, cols=3)
+    table.cell(0, 0).text = "  \t"
+    path = tmp_path / "empty-table.docx"
+    document.save(path)
+    with pytest.raises(ValueError, match="не содержит текста"):
+        load_pages(path)
+
+
 def test_empty_pdf_requires_ocr_or_text(tmp_path):
     path = tmp_path / "scan.pdf"
     writer = PdfWriter()
     writer.add_blank_page(width=100, height=100)
     writer.write(path)
     with pytest.raises(ValueError, match="OCR"):
+        load_pages(path)
+
+
+@pytest.mark.parametrize("suffix", [".pdf", ".docx"])
+def test_corrupt_document_reports_read_error(tmp_path, suffix):
+    path = tmp_path / f"broken{suffix}"
+    path.write_bytes(b"broken")
+    with pytest.raises(ValueError, match="прочитать"):
+        load_pages(path)
+
+
+def test_encrypted_pdf_explains_why_text_is_unavailable(tmp_path):
+    path = tmp_path / "encrypted.pdf"
+    writer = PdfWriter()
+    writer.add_blank_page(width=100, height=100)
+    writer.encrypt("synthetic")
+    writer.write(path)
+    with pytest.raises(ValueError, match="парол"):
         load_pages(path)
 
 

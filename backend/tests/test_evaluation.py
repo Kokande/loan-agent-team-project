@@ -21,6 +21,13 @@ def test_source_recall_and_mrr_ignore_duplicate_chunks():
     assert result["mrr"] == 0.25
 
 
+def test_source_identifiers_are_trimmed_as_in_ingest_before_deduplication():
+    cases = [{"query": "Вопрос", "expected_sources": [" policy ", "policy", " appendix"]}]
+    result = evaluate(cases, lambda query, top_k: [SimpleNamespace(source="appendix")])
+    assert result["recall_at_k"] == 0.5
+    assert result["mrr"] == 1
+
+
 @pytest.mark.parametrize("cases", [
     [], [{"query": "Вопрос", "expected_sources": []}],
     [{"query": " ", "expected_sources": ["a"]}],
