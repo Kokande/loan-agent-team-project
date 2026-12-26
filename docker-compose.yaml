@@ -1,0 +1,140 @@
+services:
+  frontend:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-8080}:80"
+    environment:
+      AGENT_WEB_TOKEN: ${AGENT_WEB_TOKEN:-}
+    depends_on:
+      backend-api:
+        condition: service_healthy
+      backend-worker:
+        condition: service_started
+
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-rag}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-rag_local_only}
+      POSTGRES_DB: ${POSTGRES_DB:-loan_agent}
+    ports:
+      - "127.0.0.1:${RAG_POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - rag_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  ollama:
+    profiles: ["local"]
+    image: ollama/ollama:latest
+    ports:
+      - "127.0.0.1:${RAG_OLLAMA_PORT:-11434}:11434"
+    volumes:
+      - rag_models:/root/.ollama
+
+  rag:
+    profiles: ["tools"]
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.rag
+    environment: &rag-environment
+      RAG_DATABASE_URL: host=db port=5432
+      PGUSER: ${POSTGRES_USER:-rag}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-rag_local_only}
+      PGDATABASE: ${POSTGRES_DB:-loan_agent}
+      RAG_EMBEDDING_PROVIDER: ${RAG_EMBEDDING_PROVIDER:-ollama}
+      RAG_OLLAMA_URL: http://ollama:11434
+      RAG_EMBEDDING_API_BASE_URL: ${RAG_EMBEDDING_API_BASE_URL:-}
+      RAG_EMBEDDING_API_KEY: ${RAG_EMBEDDING_API_KEY:-}
+      RAG_EMBEDDING_MODEL: ${RAG_EMBEDDING_MODEL:-}
+      RAG_EMBEDDING_DIMENSIONS: ${RAG_EMBEDDING_DIMENSIONS:-1024}
+      RAG_EMBEDDING_TIMEOUT: ${RAG_EMBEDDING_TIMEOUT:-120}
+      RAG_EMBEDDING_BATCH_SIZE: ${RAG_EMBEDDING_BATCH_SIZE:-16}
+      RAG_CHUNK_SIZE: ${RAG_CHUNK_SIZE:-1600}
+      RAG_CHUNK_OVERLAP: ${RAG_CHUNK_OVERLAP:-200}
+    volumes:
+      - ./data/regulations:/documents:ro
+    depends_on:
+      db:
+        condition: service_healthy
+
+  backend-init:
+    image: loan-agent-backend:local
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    command: ["python", "-m", "src.manage", "init-all"]
+    volumes:
+      - ./data/certs:/certs:ro
+    environment: &backend-environment
+      <<: *rag-environment
+      GIGACHAT_CREDENTIALS: ${GIGACHAT_CREDENTIALS:-}
+      GIGACHAT_SCOPE: ${GIGACHAT_SCOPE:-GIGACHAT_API_PERS}
+      GIGACHAT_BASE_URL: ${GIGACHAT_BASE_URL:-https://api.giga.chat/v1}
+      GIGACHAT_AUTH_URL: ${GIGACHAT_AUTH_URL:-https://ngw.devices.sberbank.ru:9443/api/v2/oauth}
+      GIGACHAT_CA_BUNDLE: ${GIGACHAT_DOCKER_CA_BUNDLE:-}
+      GIGACHAT_VERIFY_SSL: ${GIGACHAT_VERIFY_SSL:-true}
+      AGENT_DATABASE_URL: host=db port=5432
+      AGENT_API_TOKENS: ${AGENT_API_TOKENS:-}
+      AGENT_MODE: ${AGENT_MODE:-agent}
+      AGENT_LLM_PROVIDER: ${AGENT_LLM_PROVIDER:-gigachat}
+      AGENT_LLM_URL: ${AGENT_LLM_DOCKER_URL:-https://api.giga.chat/v1}
+      AGENT_LLM_MODEL: ${AGENT_LLM_MODEL:-GigaChat-2-Pro}
+      AGENT_LLM_API_KEY: ${AGENT_LLM_API_KEY:-}
+      AGENT_LLM_TIMEOUT: ${AGENT_LLM_TIMEOUT:-120}
+      AGENT_RUN_TIMEOUT: ${AGENT_RUN_TIMEOUT:-600}
+      AGENT_LEASE_SECONDS: ${AGENT_LEASE_SECONDS:-45}
+      AGENT_POLL_SECONDS: ${AGENT_POLL_SECONDS:-1}
+      AGENT_MAX_ATTEMPTS: ${AGENT_MAX_ATTEMPTS:-3}
+      AGENT_QUEUE_LIMIT: ${AGENT_QUEUE_LIMIT:-20}
+      AGENT_CONTEXT_TURNS: ${AGENT_CONTEXT_TURNS:-8}
+      AGENT_TOP_K: ${AGENT_TOP_K:-5}
+      AGENT_MIN_SCORE: ${AGENT_MIN_SCORE:-}
+      AGENT_HANDOFF_URL: ${AGENT_HANDOFF_URL:-}
+      AGENT_HANDOFF_TOKEN: ${AGENT_HANDOFF_TOKEN:-}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  backend-api:
+    image: loan-agent-backend:local
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    environment: *backend-environment
+    volumes:
+      - ./data/certs:/certs:ro
+    ports:
+      - "127.0.0.1:${AGENT_PORT:-8000}:8000"
+    depends_on:
+      backend-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  backend-worker:
+    image: loan-agent-backend:local
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    command: ["python", "-m", "src.worker"]
+    environment: *backend-environment
+    volumes:
+      - ./data/certs:/certs:ro
+    depends_on:
+      backend-init:
+        condition: service_completed_successfully
+    stop_grace_period: 30s
+    restart: unless-stopped
+
+volumes:
+  rag_postgres:
+  rag_models:

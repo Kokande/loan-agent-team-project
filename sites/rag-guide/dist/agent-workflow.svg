@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="1160" viewBox="0 0 1040 1160" role="img" aria-labelledby="title desc">
+<title id="title">Предлагаемый граф обработки одного обращения</title>
+<desc id="desc">Контекст, маршрутизация, сбор фактов, проверка их достаточности, черновик и критик. Из маршрутизации и проверки фактов возможны уточнение или передача оператору. Критик допускает одно исправление черновика. Все успешные исходы проходят через транзакционную фиксацию, технические ошибки обрабатываются отдельно.</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1L9 5L1 9Z" fill="#426c58"/></marker><style>
+text{font-family:"Segoe UI",Arial,sans-serif;font-size:18px;fill:#172e29}.head{font-size:22px;font-weight:600}.small{font-size:16px;fill:#52675a}.mono{font-family:Consolas,monospace;font-size:16px;fill:#285d48}.box{fill:#fff;stroke:#95b39f;stroke-width:1.5}.edge{stroke:#426c58;stroke-width:2;fill:none;marker-end:url(#arrow)}.light{fill:#e5f1e8}.muted-light{fill:#bfd4c8}
+</style></defs>
+<rect width="1040" height="1160" fill="#fbfcfa"/>
+<text x="40" y="32" class="small">ПРОЕКТ РЕШЕНИЯ · ГРАФ ОДНОГО ХОДА</text>
+<rect class="box" x="65" y="60" width="400" height="85" rx="9"/>
+<text x="85" y="94" class="head">Загрузить контекст</text><text x="85" y="124" class="mono">load_context · текущий input_seq</text>
+<path class="edge" d="M265 147V188"/>
+<rect class="box" x="65" y="190" width="400" height="95" rx="9"/>
+<text x="85" y="223" class="head">Определить маршрут</text><text x="85" y="253" class="mono">route · намерение и недостающие поля</text><text x="85" y="276" class="small">Права проверяются отдельно от LLM</text>
+<path class="edge" d="M265 287V358"/>
+<text x="281" y="327" class="small">нужны нормы / факты</text>
+<rect class="box" x="65" y="360" width="400" height="100" rx="9"/>
+<text x="85" y="395" class="head">Собрать доказательства</text><text x="85" y="425" class="mono">collect_evidence · RAG + tools</text><text x="85" y="449" class="small">До двух поисков с переформулировкой*</text>
+<path class="edge" d="M265 462V518"/>
+<text x="281" y="498" class="small">проверенные результаты чтения</text>
+<rect x="65" y="520" width="400" height="85" rx="9" fill="#edf4ee" stroke="#95b39f" stroke-width="1.5"/>
+<text x="85" y="553" class="head">Доказательств достаточно?</text><text x="85" y="583" class="small">Полнота, применимость, противоречия</text>
+<path class="edge" d="M265 607V658"/>
+<text x="281" y="640" class="small">да</text>
+<rect class="box" x="65" y="660" width="400" height="85" rx="9"/>
+<text x="85" y="694" class="head">Подготовить черновик</text><text x="85" y="724" class="mono">draft · утверждения + evidence_id</text>
+<path class="edge" d="M265 747V798"/>
+<rect class="box" x="65" y="800" width="400" height="95" rx="9"/>
+<text x="85" y="834" class="head">Проверить ответ</text><text x="85" y="864" class="mono">verify · код + критик</text><text x="85" y="886" class="small">Источники, числа, полномочия, тон</text>
+<path class="edge" d="M65 847H28V702H63"/>
+<text x="75" y="779" class="small">Одно исправление черновика*</text>
+
+<rect x="675" y="190" width="320" height="100" rx="9" fill="#f3f5ec" stroke="#95b39f" stroke-width="1.5"/>
+<text x="695" y="224" class="head">Уточнить / передать</text><text x="695" y="254" class="small">Вопрос неясен / просьба об операторе</text><text x="695" y="279" class="small">или действие вне области</text>
+<path class="edge" d="M467 237H673"/>
+<text x="570" y="215" text-anchor="middle" class="small">ранний выход</text>
+<path class="edge" d="M835 292V958"/>
+
+<rect x="675" y="520" width="320" height="95" rx="9" fill="#f3f5ec" stroke="#95b39f" stroke-width="1.5"/>
+<text x="695" y="553" class="head">Уточнить / передать</text><text x="695" y="583" class="small">Не хватает параметра / нет нормы</text><text x="695" y="606" class="small">или источники противоречивы</text>
+<path class="edge" d="M467 562H673"/>
+<text x="570" y="543" text-anchor="middle" class="small">нет</text>
+<rect x="675" y="800" width="320" height="95" rx="9" fill="#f3f5ec" stroke="#95b39f" stroke-width="1.5"/>
+<text x="695" y="833" class="head">Уточнить / передать</text><text x="695" y="863" class="small">Проверка не пройдена</text><text x="695" y="886" class="small">после допустимого исправления</text>
+<path class="edge" d="M467 847H673"/>
+<text x="570" y="826" text-anchor="middle" class="small">нет</text>
+
+<path class="edge" d="M265 897V958"/>
+<text x="281" y="930" class="small">ответ прошёл проверку</text>
+<rect x="65" y="960" width="930" height="90" rx="9" fill="#172e29"/>
+<text x="85" y="994" class="head light">Зафиксировать исход · finalize</text><text x="85" y="1025" class="small muted-light">Ответ / уточнение / запрос передачи + контекст + события / outbox — одна транзакция</text>
+<text x="65" y="1090" class="small">Техническая ошибка любого шага: ограниченный повтор → run.failed, если лимит исчерпан.</text>
+<text x="65" y="1118" class="small">Уточнение завершает текущий ход. Передача приостанавливает автоматическую очередь.</text>
+<text x="65" y="1146" class="small">* Предложенные лимиты эксперимента; значения и критерии требуют согласования.</text>
+</svg>

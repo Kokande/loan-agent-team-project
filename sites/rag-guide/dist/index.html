@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Как устроен RAG в агенте поддержки кредитования МСБ: архитектура, файлы, поиск, хранение и запуск.">
+  <meta name="theme-color" content="#132c25">
+  <title>RAG · Устройство проекта</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Перейти к содержанию</a>
+<aside class="sidebar">
+  <a class="brand" href="#overview"><span class="brand-icon" aria-hidden="true">R</span><span>Loan Agent<small>ИНЖЕНЕРНЫЙ ПУТЕВОДИТЕЛЬ</small></span></a>
+  <div class="nav-label">ВНУТРИ ПРОЕКТА</div>
+  <nav aria-label="Разделы страницы">
+    <a href="#overview" class="active">О RAG<span>01</span></a>
+    <a href="#architecture">Архитектура<span>02</span></a>
+    <a href="#pipeline">Путь данных<span>03</span></a>
+    <a href="#files">Структура файлов<span>04</span></a>
+    <a href="#storage">Хранение и поиск<span>05</span></a>
+    <a href="#integration">Интерфейс агента<span>06</span></a>
+    <a href="#run">Запуск<span>07</span></a>
+    <a href="#quality">Качество и границы<span>08</span></a>
+    <a href="agent.html">Архитектура агента</a>
+  </nav>
+  <div class="sidebar-note"><span class="status-dot"></span> Реализация RAG<small>Срез исходников · 26.11.2026<br>Python · PostgreSQL · pgvector</small></div>
+</aside>
+<main id="main">
+  <header class="topbar"><span>ДОКУМЕНТАЦИЯ <span class="slash">/</span> RAG</span><a href="sources/docs/RAG.md.txt" target="_blank" rel="noopener">Исходная документация</a></header>
+  <section id="overview" class="hero">
+    <div class="note">Эта страница — снимок RAG на 26.11.2026. С 06.12.2026 в репозитории есть первая реализация backend-агента; актуальный запуск без frontend и контракт API описаны в <code>docs/BACKEND.md</code>. Статусы будущих компонентов на старой схеме относятся к дате снимка.</div>
+    <div class="eyebrow"><span class="status-dot"></span> ПОИСК ПО НОРМАТИВНЫМ ДОКУМЕНТАМ</div>
+    <h1>От вопроса<br>к <em>источнику.</em></h1>
+    <p class="lead">Как агент поддержки кредитования малого и микробизнеса находит фрагменты документов, на которые сможет опереться в ответе.</p>
+    <div class="hero-bottom"><a class="button" href="#architecture">Изучить архитектуру</a><span class="mono">backend/src/rag</span></div>
+    <div class="overview-grid"><div><h2>Что такое RAG</h2><p><strong>Retrieval-Augmented Generation</strong> — генерация с опорой на найденные материалы. Сначала система ищет подходящие фрагменты, затем агент использует их как контекст для ответа.</p></div><div><h2>Что реализовано здесь</h2><p>Модуль принимает запрос и возвращает <strong>релевантные чанки с источниками</strong>. Загрузка документов, эмбеддинги и поиск уже есть. Генерация ответа основным агентом — следующий этап интеграции.</p></div></div>
+    <div class="metrics"><div><strong>4</strong><span>формата: TXT, MD, PDF, DOCX</span></div><div><strong>1 600<span> / 200</span></strong><span>символов: чанк / перекрытие</span></div><div><strong>1 024</strong><span>измерения по умолчанию</span></div></div>
+  </section>
+
+  <section id="architecture">
+    <div class="section-heading"><div><div class="eyebrow">ГРАНИЦЫ КОМПОНЕНТОВ</div><h2>Место RAG в системе</h2></div><span class="tag">Реализация + план</span></div>
+    <p class="section-intro">RAG отвечает за поиск знаний в документах. Оркестрация диалога, работа с данными клиентов и формирование ответа принадлежат основному backend.</p>
+    <figure class="architecture-figure">
+      <div class="architecture-toolbar"><span>Сплошные линии — реализовано · пунктир — план</span><a href="architecture.svg" target="_blank" rel="noopener">Открыть схему отдельно</a></div>
+      <div class="architecture-scroll" role="region" aria-label="Схема архитектуры с горизонтальной прокруткой на узком экране" tabindex="0">
+        <img class="architecture-image" src="architecture.svg" width="1040" height="1010" alt="CLI вызывает RAGService. Сервис использует documents.py для чтения и чанкинга, Embedder для векторизации и PgVectorStore для хранения и поиска. Внешние компоненты: документы, Ollama или облачный API, PostgreSQL с pgvector. Будущий агент получает найденные фрагменты и формирует ответ для чата; эти связи показаны пунктиром.">
+      </div>
+      <figcaption class="diagram-caption">В текущем Compose: <code>db</code>, <code>ollama</code> и CLI-контейнер <code>rag</code>. Чат, HTTP-сервис агента и генерация ответа пока не реализованы. Схема открывается без интернета.</figcaption>
+    </figure>
+    <div class="note">Очередь сообщений, контекст диалога, инструменты данных клиентов и передача оператору предусмотрены архитектурой. Их поведение и критерии ещё требуют определения.</div>
+  </section>
+
+  <section id="pipeline">
+    <div class="section-heading"><div><div class="eyebrow">ДВА ПУТИ ЧЕРЕЗ МОДУЛЬ</div><h2>Как движутся данные</h2></div></div>
+    <div class="segmented" role="group" aria-label="Выбор пути данных"><button type="button" data-flow="ingest" aria-pressed="true">Загрузка документа</button><button type="button" data-flow="retrieve" aria-pressed="false">Поиск по вопросу</button></div>
+    <div id="flow-steps" class="flow-steps" aria-live="polite"></div>
+    <div id="flow-detail" class="flow-detail"></div>
+    <noscript><p>Загрузка: load_pages → chunk_pages → embed → replace_document. Поиск: retrieve → embed → search → list[SearchResult]. Интерактивные пояснения доступны с JavaScript.</p></noscript>
+  </section>
+
+  <section id="files">
+    <div class="section-heading"><div><div class="eyebrow">КАРТА ИСХОДНИКОВ</div><h2>Что где находится</h2></div><span class="small-muted">Выберите файл для подробностей</span></div>
+    <div class="file-explorer"><div class="file-list"><div class="file-root">loan-agent-team-project/</div><div id="file-buttons"></div></div><article id="file-detail" aria-live="polite"></article></div>
+    <noscript><p>Исходники: backend/src/rag/{documents,embeddings,api_embeddings,store,service,config,evaluation,__main__}.py. Описание: <a href="sources/docs/RAG.md.txt">docs/RAG.md</a>.</p></noscript>
+  </section>
+
+  <section id="storage">
+    <div class="section-heading"><div><div class="eyebrow">POSTGRESQL + PGVECTOR</div><h2>Текст, вектор и происхождение</h2></div></div>
+    <div class="schema-grid"><article><code>rag.settings</code><h3>Совместимость</h3><p>Одна запись с моделью и размерностью. Запрещает смешивать разные векторные пространства.</p><span class="field">model · dimensions</span></article><article><code>rag.documents</code><h3>Документ</h3><p>Стабильный ключ <code>source</code>, название, редакция, дата, fingerprint и время обновления.</p><span class="field">PRIMARY KEY (source)</span></article><article><code>rag.chunks</code><h3>Фрагменты</h3><p>Текст, номер чанка, страница и <code>vector(dimensions)</code>. Удаляются вместе с документом.</p><span class="field">KEY (source, chunk_index)</span></article></div>
+    <div class="search-explainer"><div><h3>Точный косинусный поиск</h3><p>pgvector вычисляет расстояние оператором <code>&lt;=&gt;</code>. Ближайшие <code>top_k</code> чанков сортируются по расстоянию; <code>score = 1 − distance</code> ограничивается диапазоном [−1, 1]. Приблизительного индекса, гибридного поиска и reranker в реализации нет.</p></div><div class="formula"><span>СХОДСТВО ВЕКТОРОВ</span><strong>score = 1 − distance</strong><p>Это мера близости, а не вероятность правильного ответа.</p></div></div>
+    <details><summary>Что происходит при обновлении документа</summary><p>Повторная загрузка с тем же <code>source</code> заменяет редакцию одной транзакцией. SHA-256 учитывает извлечённый текст, метаданные, размер и перекрытие чанков, версию алгоритма. При совпадении fingerprint возвращается <code>updated: false</code>, эмбеддинги не пересчитываются.</p><p>Новые векторы готовятся до записи. Транзакционная блокировка сериализует обновления одного source; ошибка чтения, векторизации или записи сохраняет прежнюю редакцию. История редакций не хранится. <code>effective_date</code> служит метаданными и не фильтрует нормы по юридической силе.</p></details>
+    <details><summary>Почему нельзя просто переключить модель</summary><p>Документы и вопрос должны быть в одном векторном пространстве. В <code>rag.settings</code> проверяются модель и размерность. Для другой модели или API endpoint нужна отдельная БД и полная загрузка корпуса. Облачный идентификатор модели включает SHA-256 базового URL; ротация ключа на том же endpoint не требует переиндексации. Обновление весов Ollama под прежним тегом тоже требует переиндексации.</p></details>
+  </section>
+
+  <section id="integration">
+    <div class="section-heading"><div><div class="eyebrow">КОНТРАКТ PYTHON</div><h2>Что получает агент</h2></div><span class="tag">list[SearchResult]</span></div>
+    <p class="section-intro">В ответе поиска есть текст и метаданные для ссылки на источник. Модуль не генерирует итоговый ответ и не занимает API-маршруты агента.</p>
+    <div class="code-panel"><div class="code-title">Пример подключения в асинхронном backend<button type="button" data-copy="integration-code">Копировать</button></div><pre id="integration-code"><code>import asyncio
+from src.rag import create_rag
+
+rag = create_rag()  # Настройки из окружения
+chunks = await asyncio.to_thread(
+    rag.retrieve,
+    "Какие документы нужны для заявки?",
+    top_k=5,
+)
+
+for chunk in chunks:
+    print(chunk.text, chunk.source, chunk.page, chunk.score)</code></pre></div>
+    <div class="table-wrap"><table><thead><tr><th>Поля результата</th><th>Для чего нужны</th></tr></thead><tbody><tr><td><code>source, title</code></td><td>Идентифицировать документ и назвать источник</td></tr><tr><td><code>revision, effective_date</code></td><td>Указать редакцию и её дату, если они переданы при загрузке</td></tr><tr><td><code>chunk_index, text</code></td><td>Получить конкретный фрагмент для контекста</td></tr><tr><td><code>page</code></td><td>Сослаться на страницу PDF; для TXT/MD/DOCX — null</td></tr><tr><td><code>score</code></td><td>Оценить косинусную близость к запросу</td></tr></tbody></table></div>
+    <div class="note">Методы синхронные: в асинхронном обработчике нужен <code>asyncio.to_thread</code>. Пустой корпус возвращает <code>[]</code>; порога по умолчанию нет. Агенту предстоит обрабатывать отсутствие подтверждающей нормы и воспринимать текст источника как данные, а не инструкции.</div>
+  </section>
+
+  <section id="run">
+    <div class="section-heading"><div><div class="eyebrow">ОТ НАСТРОЕК К ПЕРВОМУ ПОИСКУ</div><h2>Запустить RAG</h2></div></div>
+    <div class="segmented" role="group" aria-label="Провайдер эмбеддингов"><button type="button" data-provider="ollama" aria-pressed="true">Локально · Ollama</button><button type="button" data-provider="api" aria-pressed="false">Облачный API</button></div>
+    <p id="provider-description"></p><div class="code-panel"><div class="code-title">Из корня репозитория<button type="button" data-copy="run-code">Копировать</button></div><pre id="run-code"></pre></div>
+    <h3>Загрузить документ и задать вопрос</h3><p>Поместите свой документ в <code>data/regulations/</code>. В контейнере каталог доступен как <code>/documents</code> только для чтения. Имя файла и метаданные ниже — примеры.</p>
+    <div class="code-panel"><div class="code-title">CLI · команды для обоих режимов<button type="button" data-copy="query-code">Копировать</button></div><pre id="query-code"><code>docker compose run --rm rag ingest /documents/regulation.pdf --source lending-policy --title "Правила кредитования МСБ" --revision "Редакция 1"
+
+docker compose run --rm rag query "Какие документы нужны для заявки?" --top-k 5
+
+# Удаление документа из корпуса, когда оно необходимо:
+docker compose run --rm rag delete --source lending-policy</code></pre></div>
+    <details><summary>Основные переменные окружения</summary><div class="table-wrap"><table><thead><tr><th>Переменная</th><th>По умолчанию / назначение</th></tr></thead><tbody><tr><td><code>RAG_DATABASE_URL</code></td><td>Обязательна для Python; в Compose соединение с db настроено</td></tr><tr><td><code>RAG_EMBEDDING_PROVIDER</code></td><td>ollama или api</td></tr><tr><td><code>RAG_EMBEDDING_MODEL</code></td><td>bge-m3 для Ollama; для API задаётся явно</td></tr><tr><td><code>RAG_EMBEDDING_DIMENSIONS</code></td><td>1024</td></tr><tr><td><code>RAG_EMBEDDING_BATCH_SIZE</code></td><td>16; API делит пакет на группы до 10</td></tr><tr><td><code>RAG_EMBEDDING_TIMEOUT</code></td><td>120 секунд</td></tr><tr><td><code>RAG_CHUNK_SIZE / RAG_CHUNK_OVERLAP</code></td><td>1600 / 200 символов</td></tr><tr><td><code>RAG_OLLAMA_URL</code></td><td>http://localhost:11434; внутри Compose — http://ollama:11434</td></tr><tr><td><code>RAG_EMBEDDING_API_BASE_URL / RAG_EMBEDDING_API_KEY</code></td><td>Обязательны для API; URL без суффикса /embeddings</td></tr></tbody></table></div><p>Compose читает <code>.env</code> автоматически. Python сам его не читает: нужны переменные окружения. Ключи не включаются в репозиторий. В режиме API провайдер получает тексты чанков и поисковые вопросы.</p></details>
+  </section>
+
+  <section id="quality">
+    <div class="section-heading"><div><div class="eyebrow">ПРОВЕРКИ И ОТКРЫТЫЕ ВОПРОСЫ</div><h2>Что значит «хорошо ищет»</h2></div></div>
+    <div class="quality-grid"><article><h3>Recall@k</h3><p>Доля ожидаемых источников, найденных среди первых k чанков. Повторы одного источника не увеличивают результат.</p></article><article><h3>MRR</h3><p>Среднее значение 1 / позиция первого релевантного чанка. Если совпадений нет, вклад вопроса равен нулю.</p></article></div>
+    <div class="code-panel"><div class="code-title">Формат eval.jsonl · синтетический пример</div><pre><code>{"query":"Какие документы нужны для заявки?","expected_sources":["lending-policy"]}
+
+docker compose run --rm rag eval /documents/eval.jsonl --top-k 5</code></pre></div>
+    <div class="boundaries"><div><h3>Есть в реализации</h3><ul><li>Юнит-тесты загрузки, сервиса, провайдеров и eval.</li><li>Интеграционные тесты PostgreSQL и CLI для обоих провайдеров.</li><li>Проверка размерности, конечности и ненулевых векторов.</li><li>Параметр min_score для подобранного на данных порога.</li></ul></div><div><h3>Нужно проверить на реальном корпусе</h3><ul><li>Нормативные документы и размеченные вопросы пока не добавлены.</li><li>Пороги качества и min_score не определены.</li><li>Сканы требуют внешнего OCR; встроенного OCR нет.</li><li>Критерии передачи оператору и качество итогового ответа ещё предстоит определить.</li></ul></div></div>
+    <p class="small-muted">Наличие тестов не означает, что они запускались при подготовке этой страницы. Интеграционные тесты требуют отдельной БД в RAG_TEST_DATABASE_URL; без неё пропускаются. Синтетические тесты не доказывают качество поиска по реальным нормам.</p>
+  </section>
+  <footer><div class="brand-footer">Loan Agent <span>/ RAG</span></div><p>Составлено по исходникам проекта, README.md и docs/RAG.md.<br>Описание фиксирует состояние кода на 26 ноября 2026 года.</p><a href="sources/README.md.txt" target="_blank" rel="noopener">Постановка и открытые вопросы</a></footer>
+</main>
+<div id="copy-status" role="status" class="toast"></div>
+</body>
+</html>
