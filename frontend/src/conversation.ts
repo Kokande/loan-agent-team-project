@@ -70,6 +70,7 @@ export class Conversation {
   private chat: Chat = emptyChat
   readonly clientId: string
   private historyId?: string
+  private bankClientId?: string
   private leaving = false
   private sessionId: string | null = null
   private controller = new AbortController()
@@ -79,7 +80,8 @@ export class Conversation {
   private notify: (chat: Chat) => void
   private onHistoryChange?: () => void
 
-  constructor(notify: (chat: Chat) => void, historyId?: string, saved?: SavedChat, onHistoryChange?: () => void) {
+  constructor(notify: (chat: Chat) => void, historyId?: string, saved?: SavedChat, onHistoryChange?: () => void, bankClientId?: string) {
+    this.bankClientId = bankClientId
     this.notify = notify
     this.historyId = historyId
     this.onHistoryChange = onHistoryChange
@@ -120,7 +122,7 @@ export class Conversation {
 
   private async submit(turn: Turn) {
     try {
-      const reply = await agent.invoke(this.clientId, this.sessionId, turn.id, turn.text, this.controller.signal)
+      const reply = await agent.invoke(this.clientId, this.sessionId, turn.id, turn.text, this.controller.signal, this.bankClientId)
       this.sessionId = reply.session_id
       // Если подтверждение POST терялось, событие могло уже пройти через общий курсор.
       if (reply.status === 'completed' || reply.status === 'failed') this.cursor = 0
@@ -146,7 +148,7 @@ export class Conversation {
           continue
         }
         if (!this.sessionId || this.leaving) return
-        const page = await agent.get(this.sessionId, this.cursor, this.controller.signal, this.historyId)
+        const page = await agent.get(this.sessionId, this.cursor, this.controller.signal, this.historyId, this.bankClientId)
         if (this.controller.signal.aborted) return
         if (this.chat.state !== page.session_state) this.onHistoryChange?.()
         this.cursor = page.next_event_id

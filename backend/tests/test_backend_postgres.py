@@ -225,7 +225,8 @@ def test_webhook_delivery_uses_stable_key_and_fenced_completion(repo):
 
 def test_api_worker_polling_round_trip(repo):
     class AgentStub:
-        async def run(self, text, history):
+        async def run(self, text, history, principal):
+            assert principal == "owner"
             assert history == []
             return Result(outcome="clarification", text="Уточните учебную программу?")
 
@@ -287,7 +288,8 @@ def test_complete_rag_and_model_http_pipeline(repo, monkeypatch, tmp_path):
                     ]}
                 else:
                     result = {"supported": True}
-                response = {"message": {"content": json.dumps(result)}}
+                response = {"message": {"content": json.dumps(result)},
+                            "prompt_eval_count": 21, "eval_count": 4}
             payload = json.dumps(response).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -325,6 +327,13 @@ def test_complete_rag_and_model_http_pipeline(repo, monkeypatch, tmp_path):
         event = repo.get("owner", accepted["session_id"])["events"][-1]
         assert event["outcome"] == "answer"
         assert event["text"] == "Требуется форма А. [E1]"
+        api = TestClient(create_app(repo.settings, repo))
+        headers = {"Authorization": f"Bearer {repo.settings.api_tokens['owner']}"}
+        response = api.get(f"/api/v1/get?session_id={accepted['session_id']}", headers=headers)
+        message = response.json()["events"][-1]
+        assert message["usage"] == {"calls": 3, "prompt_tokens": 63, "completion_tokens": 12,
+                                    "total_tokens": 75, "complete": True}
+        assert "checks" not in message and "dialog" not in message
         assert event["citations"][0]["source"] == "synthetic-policy"
         assert "evidence" not in event
     finally:
@@ -333,3 +342,79 @@ def test_complete_rag_and_model_http_pipeline(repo, monkeypatch, tmp_path):
         thread.join()
         with psycopg.connect(rag_url, autocommit=True) as conn:
             conn.execute("DROP SCHEMA IF EXISTS rag CASCADE")
+
+
+def test_retry_accumulates_only_same_run(repo):
+    from src.contracts import Usage
+
+    sid = accept(repo)["session_id"]
+    job = repo.claim(uuid4())
+    job["usage"] = Usage(calls=1, prompt_tokens=12, completion_tokens=8, total_tokens=20)
+    assert repo.fail(job, "retry", True)
+    with repo.connect() as conn:
+        conn.execute("UPDATE app.runs SET available_at=now() WHERE id=%s", (job["id"],))
+    retry = repo.claim(uuid4())
+    assert retry["id"] == job["id"] and retry["attempt"] == 2
+    agent = Agent(repo.settings, None, None)
+    retry["text"] = "Оператор"
+    asyncio.run(execute_job(repo, agent, retry, repo.settings))
+    events = repo.get("owner", sid)["events"]
+    assert [event["usage"]["total_tokens"] for event in events if "usage" in event] == [20, 20]
+    assert all("dialog" not in event and "checks" not in event for event in events)
+    other = accept(repo, key="m2", chat="other")["session_id"]
+    next_job = repo.claim(uuid4())
+    next_job["text"] = "Оператор"
+    asyncio.run(execute_job(repo, agent, next_job, repo.settings))
+    message = next(e for e in repo.get("owner", other)["events"] if e["type"] == "assistant.message")
+    assert message["usage"]["total_tokens"] == 0
+
+
+def test_operator_request_delivery_visible_only_after_webhook(repo):
+    received = []
+
+    class Receiver(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            received.append((payload, self.headers["Idempotency-Key"]))
+            self.send_response(201)
+            self.end_headers()
+            self.wfile.write(b'{"ticket_id":"synthetic-42"}')
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Receiver) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            url = f"http://127.0.0.1:{server.server_port}/handoff"
+            cfg = replace(repo.settings, handoff_url=url)
+            repo = Repository(cfg)
+            headers = {"Authorization": f"Bearer {cfg.api_tokens['owner']}"}
+            with TestClient(create_app(cfg, repo)) as api:
+                req = request(text="Позовите оператора")
+                accepted = api.post("/api/v1/invoke", json=req.model_dump(), headers=headers)
+                path = "/api/v1/get?session_id=" + accepted.json()["session_id"]
+                job = repo.claim(uuid4())
+                asyncio.run(execute_job(repo, Agent(cfg, None, None), job, cfg))
+                pending = api.get(path, headers=headers).json()
+                assert pending["handoff"]["status"] == "pending" and not received
+                reply = next(e for e in pending["events"] if e["type"] == "assistant.message")
+                assert reply["outcome"] == "handoff_requested" and not reply["usage"]["calls"]
+                assert "зарегистрирован" in reply["text"]
+                handoff = repo.claim_handoff(uuid4())
+                assert api.get(path, headers=headers).json()["handoff"]["status"] == "sending"
+
+                async def send():
+                    async with httpx.AsyncClient(trust_env=False) as client:
+                        await deliver_handoff(repo, handoff, cfg, client)
+
+                asyncio.run(send())
+                delivered = api.get(path, headers=headers).json()["handoff"]
+                assert delivered["ticket_id"] == "synthetic-42"
+                assert delivered["status"] == "delivered"
+                assert len(received) == 1 and received[0][1] == str(handoff["id"])
+                assert received[0][0]["question"] == req.text
+        finally:
+            server.shutdown()
+            thread.join()

@@ -1,7 +1,8 @@
 import { StrictMode, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { agent, ApiError } from './api'
-import type { Events } from './api'
+import type { Client, Events } from './api'
+import { ClientPicker } from './ClientPicker'
 import { maxLength } from './conversation'
 import type { Turn } from './conversation'
 import { useChat } from './useChat'
@@ -33,12 +34,18 @@ function ChatTurn({ turn, retry, closed }: { turn: Turn; retry: () => void; clos
           </div>}
           {answer && <>
             <p>{answer.text}</p>
+            {answer.usage && <small className="muted">
+              {answer.usage.complete ? 'Токены' : 'Токены (неполные данные)'} · {answer.usage.total_tokens.toLocaleString('ru-RU')}
+              {' · вход '}{answer.usage.prompt_tokens.toLocaleString('ru-RU')}
+              {' · выход '}{answer.usage.completion_tokens.toLocaleString('ru-RU')}
+            </small>}
             {answer.citations.length > 0 && (
               <details className="sources">
                 <summary>Источники · {answer.citations.length}</summary>
                 {answer.citations.map(c => (
                   <div className="source" key={c.evidence_id}>
                     <strong>[{c.evidence_id}] {c.title || c.source}</strong>
+                    {c.clause && ` · п. ${c.clause}`}
                     {c.page && ` · стр. ${c.page}`}
                     <div>{[c.source === 'demo' ? 'Учебные материалы' : c.source, c.revision, c.effective_date && `от ${c.effective_date}`]
                       .filter(Boolean).join(' · ')}</div>
@@ -74,8 +81,14 @@ function Operator({ handoff }: { handoff: Events['handoff'] }) {
   )
 }
 
-function App() {
-  const { turns, state, handoff, send, retry, reset, readError, refresh, history, restoring } = useChat()
+interface ChatProps {
+  clients: Client[]
+  client?: Client
+  choose: (id: string) => void
+}
+
+function App({ clients, client, choose }: ChatProps) {
+  const { turns, state, handoff, send, retry, reset, readError, refresh, history, restoring } = useChat(client?.client_id)
   const [draft, setDraft] = useState('')
   const [connectionError, setConnectionError] = useState('')
   const input = useRef<HTMLTextAreaElement>(null)
@@ -84,6 +97,10 @@ function App() {
   const started = !!restoring || turns.length > 0
   const closed = state === 'closed'
   const last = turns.at(-1)
+  const picker = client && <ClientPicker clients={clients} current={client} choose={id => {
+    reset()
+    choose(id)
+  }} />
 
   useEffect(() => {
     const controller = new AbortController()
@@ -155,9 +172,11 @@ function App() {
         setDraft('')
         reset(saved)
       } }}>
+      {!started && picker}
       {started && <>
         <header className="conversation-header content">
-          <h1>Кредитный помощник</h1>
+          <h1 className={client ? 'sr-only' : undefined}>Кредитный помощник</h1>
+          {picker}
           <button onClick={newChat}><Icon name="new" />Новый чат</button>
         </header>
         <div className="transcript" ref={transcript} onScroll={event => {
@@ -205,4 +224,40 @@ function App() {
   )
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)
+const profileKey = 'loan-agent.client.v1'
+
+function Root() {
+  const [clients, setClients] = useState<Client[]>()
+  const [selected, setSelected] = useState(() => {
+    try { return sessionStorage.getItem(profileKey) } catch { return null }
+  })
+  const [error, setError] = useState('')
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    async function load() {
+      setError('')
+      const info = await agent.info(signal)
+      const list = info.client_selection ? (await agent.clients(signal)).clients : []
+      if (signal.aborted) return
+      if (info.client_selection && !list.length) return setError('В базе пока нет клиентов.')
+      setClients(list)
+    }
+    void load().catch(reason => {
+      if (!signal.aborted) setError(reason instanceof ApiError ? reason.message : 'Не удалось открыть чат.')
+    })
+    return () => controller.abort()
+  }, [attempt])
+  if (!clients) return <main className="scene profile-loading">
+    {error ? <div role="alert">{error} <button className="link" onClick={() => setAttempt(n => n + 1)}>Повторить</button></div>
+      : <span role="status">Открываю чат…</span>}
+  </main>
+  const client = clients.find(c => c.client_id === selected) ?? clients[0]
+  return <App key={client?.client_id} clients={clients} client={client} choose={id => {
+    try { sessionStorage.setItem(profileKey, id) } catch { /* Выбор сохранится до перезагрузки. */ }
+    setSelected(id)
+  }} />
+}
+
+createRoot(document.getElementById('root')!).render(<StrictMode><Root /></StrictMode>)

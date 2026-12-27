@@ -56,7 +56,7 @@ def test_cosine_search_returns_ranked_chunks_and_citations(store):
 
 
 def test_undefined_cosine_distance_never_counts_as_a_match(store):
-    seed(store, "valid")
+    seed(store, "valid", "Верный фрагмент")
     # В старой базе может остаться вектор с неопределённым косинусом.
     with psycopg.connect(store.database_url) as conn:
         conn.execute("""
@@ -65,6 +65,11 @@ def test_undefined_cosine_distance_never_counts_as_a_match(store):
         """)
     results = store.search([1, 0, 0], top_k=2, min_score=0.9)
     assert [result.chunk_index for result in results] == [0]
+    embedder = Mock(model=store.model, dimensions=store.dimensions)
+    embedder.embed.return_value = [[1, 0, 0]]
+    for mode in ("hybrid", "rerank"):
+        hits = RAGService(store, embedder).retrieve("фрагмент", mode=mode)
+        assert [hit.chunk_index for hit in hits] == [0]
 
 
 def test_metrics_example_with_multiple_chunks_per_source(store):
@@ -132,7 +137,8 @@ def test_retrieve_checks_corpus_before_sending_question_to_provider(store):
     embedder = Mock(model=store.model, dimensions=store.dimensions)
     embedder.embed.return_value = [[1, 0, 0]]
     rag = RAGService(store, embedder)
-    assert rag.retrieve("Вопрос") == []
+    for mode in ("vector", "hybrid", "rerank"):
+        assert rag.retrieve("Вопрос", mode=mode) == []
     embedder.embed.assert_not_called()
     seed(store)
     assert rag.retrieve("Вопрос")[0].source == "policy"

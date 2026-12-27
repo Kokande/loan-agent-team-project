@@ -53,9 +53,24 @@ class Repository:
             (session_id, row["event_seq"], Jsonb(payload)),
         )
 
+    def clients(self):
+        with self.connect() as conn:
+            return conn.execute("""
+                SELECT c.client_id, c.name, c.industry, c.region,
+                       (SELECT count(*) FROM bank.credit_products p
+                        WHERE p.client_id=c.client_id) AS loans,
+                       (SELECT a.status FROM bank.applications a WHERE a.client_id=c.client_id
+                        ORDER BY application_date DESC, application_id DESC LIMIT 1) AS status
+                FROM bank.clients c ORDER BY c.client_id
+            """).fetchall()
+
     def invoke(self, principal, request):
         digest = hashlib.sha256(request.text.encode()).hexdigest()
         with self.connect() as conn:
+            if principal.startswith("sandbox:") and not conn.execute(
+                "SELECT 1 FROM bank.clients WHERE client_id=%s", (request.client_id,),
+            ).fetchone():
+                raise StoreError(404, "client_not_found")
             if request.session_id is None:
                 conn.execute("""
                     INSERT INTO app.sessions(id,principal_id,client_chat_id) VALUES (%s,%s,%s)
@@ -218,7 +233,8 @@ class Repository:
             )
             self.event(conn, sid, {"type": "run.started", "run_id": str(run["id"]),
                                   "attempt": run["attempt"] + 1})
-            return {**run, "generation": generation, "owner": owner,
+            return {**run, "principal_id": session["principal_id"],
+                    "generation": generation, "owner": owner,
                     "attempt": run["attempt"] + 1}
 
     def heartbeat(self, job):
@@ -244,7 +260,8 @@ class Repository:
                 WHERE r.session_id=%s AND r.input_seq<%s AND r.status='completed'
                 ORDER BY r.input_seq DESC LIMIT %s
             """, (job["session_id"], job["input_seq"], self.settings.context_turns)).fetchall()
-            return [{"user": row["text"], "assistant": row["result"]["text"]}
+            return [{"user": row["text"], "assistant": row["result"]["text"],
+                     **({"dialog": row["result"]["dialog"]} if row["result"].get("dialog") else {})}
                     for row in reversed(rows)]
 
     def complete(self, job, result):
@@ -258,7 +275,7 @@ class Repository:
             if not changed:
                 return False
             sid = job["session_id"]
-            public = result.model_dump(exclude={"evidence", "reason"})
+            public = result.model_dump(exclude={"evidence", "reason", "checks", "dialog"})
             self.event(conn, sid, {"type": "assistant.message", "run_id": str(job["id"]),
                                   "reply_to_message_id": str(job["message_id"]), **public})
             if result.outcome == "handoff_requested":
@@ -285,14 +302,17 @@ class Repository:
             if not self.owned(conn, job):
                 return False
             retry = retryable and job["attempt"] < self.settings.max_attempts
+            stats = {"usage": job["usage"].model_dump()} if "usage" in job else {}
             conn.execute("""
-                UPDATE app.runs SET status=%s,error_code=%s,
+                UPDATE app.runs SET status=%s,error_code=%s,result=%s,
                 available_at=now()+(%s*interval '1 second'),
                 finished_at=CASE WHEN %s THEN NULL ELSE now() END WHERE id=%s
-            """, ("queued" if retry else "failed", code, 2 ** job["attempt"], retry, job["id"]))
+            """, ("queued" if retry else "failed", code, Jsonb(stats) if stats else None,
+                  2 ** job["attempt"], retry, job["id"]))
             self.event(conn, job["session_id"], {
                 "type": "run.retrying" if retry else "run.failed", "run_id": str(job["id"]),
                 "error_code": code, "retryable": retry,
+                **stats,
             })
             conn.execute(
                 "UPDATE app.sessions SET lease_owner=NULL,lease_until=NULL WHERE id=%s",

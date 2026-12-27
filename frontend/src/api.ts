@@ -1,5 +1,14 @@
 export type Mode = 'agent' | 'demo' | 'rag'
 
+export interface Client {
+  client_id: string
+  name: string
+  industry: string
+  region: string
+  loans: number
+  status: string | null
+}
+
 export interface Citation {
   evidence_id: string
   source: string
@@ -8,6 +17,7 @@ export interface Citation {
   effective_date?: string | null
   page?: number | null
   chunk_index?: number
+  clause?: string
 }
 
 interface Accepted {
@@ -17,7 +27,16 @@ interface Accepted {
   status: 'queued' | 'running' | 'completed' | 'failed' | 'awaiting_operator'
 }
 
+export interface Usage {
+  calls: number
+  prompt_tokens: number
+  completion_tokens: number
+  total_tokens: number
+  complete: boolean
+}
+
 export interface Answer {
+  usage?: Usage
   type: 'assistant.message'
   run_id: string
   reply_to_message_id: string
@@ -29,7 +48,7 @@ export interface Answer {
 type ChatEvent =
   | Answer
   | { type: 'run.started' | 'run.retrying'; run_id: string }
-  | { type: 'run.failed'; run_id: string; error_code: string }
+  | { type: 'run.failed'; usage?: Usage; run_id: string; error_code: string }
   | { type: 'message.accepted'; client_message_id: string; run_id: string | null; text: string }
   | { type: 'handoff.updated' | 'session.closed' }
 
@@ -87,22 +106,30 @@ async function request<T>(path: string, signal: AbortSignal, body?: object, hist
 }
 
 export const agent = {
-  invoke(chatId: string, sessionId: string | null, messageId: string, text: string, signal: AbortSignal) {
+  invoke(chatId: string, sessionId: string | null, messageId: string, text: string, signal: AbortSignal, clientId?: string) {
     return request<Accepted>('/invoke', signal, {
+      client_id: clientId,
       client_chat_id: chatId, session_id: sessionId, client_message_id: messageId, text,
     })
   },
 
-  chats(historyId: string, offset: number, signal: AbortSignal) {
-    return request<{ chats: SavedChat[]; has_more: boolean }>(`/chats?offset=${offset}`, signal, undefined, historyId)
+  chats(historyId: string, offset: number, signal: AbortSignal, clientId?: string) {
+    const query = new URLSearchParams({ offset: String(offset) })
+    if (clientId) query.set('client_id', clientId)
+    return request<{ chats: SavedChat[]; has_more: boolean }>(`/chats?${query}`, signal, undefined, historyId)
   },
 
-  get(sessionId: string, after: number, signal: AbortSignal, historyId?: string) {
+  get(sessionId: string, after: number, signal: AbortSignal, historyId?: string, clientId?: string) {
     const query = new URLSearchParams({ session_id: sessionId, after_event_id: String(after) })
+    if (clientId) query.set('client_id', clientId)
     return request<Events>(`/get?${query}`, signal, undefined, historyId)
   },
 
   info(signal: AbortSignal) {
-    return request<{ mode: Mode }>('/info', signal)
+    return request<{ mode: Mode; client_selection?: boolean }>('/info', signal)
+  },
+
+  clients(signal: AbortSignal) {
+    return request<{ clients: Client[] }>('/clients', signal)
   },
 }

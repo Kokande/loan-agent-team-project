@@ -94,3 +94,39 @@ def chunk_pages(
                 break
             start = end - overlap
     return chunks
+
+
+def markdown_chunks(pages, size):
+    """Сохраняем путь заголовков и повторяем шапку длинной таблицы."""
+    chunks = []
+    for page in pages:
+        headings = {}
+        lines = []
+        header = []
+
+        def flush():
+            if lines:
+                body = "\n".join([*headings.values(), *lines])
+                chunks.extend(Chunk(len(chunks), c.text, page.page)
+                              for c in chunk_pages([Page(body)], size, 0))
+                lines.clear()
+
+        for line in page.text.splitlines():
+            match = re.match(r"^(#{1,6})\s", line)
+            if match:
+                flush()
+                level = len(match[1])
+                headings = {n: h for n, h in headings.items() if n < level}
+                headings[level] = line
+                header = []
+            elif line.strip() and line != "---":
+                if not line.startswith("|"):
+                    header = []
+                if lines and len("\n".join([*headings.values(), *lines, line])) > size:
+                    flush()
+                    lines.extend(header)
+                lines.append(line)
+                if line.startswith("|") and len(header) < 2:
+                    header.append(line)
+        flush()
+    return chunks

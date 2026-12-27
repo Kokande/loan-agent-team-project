@@ -18,7 +18,7 @@ function browserHistory() {
   }
 }
 
-export function useChat() {
+export function useChat(bankClientId?: string) {
   const [history] = useState(browserHistory)
   const [revision, refreshHistory] = useReducer((n: number) => n + 1, 0)
   const [chat, setChat] = useState(emptyChat)
@@ -33,19 +33,19 @@ export function useChat() {
     setCurrentId(saved?.client_chat_id)
     setChat(emptyChat)
     if (saved) {
-      session.current = new Conversation(setChat, history.id, saved, refreshHistory)
+      session.current = new Conversation(setChat, history.id, saved, refreshHistory, bankClientId)
       void session.current.sync()
     }
   }
 
   function send(text: string) {
-    session.current ??= new Conversation(setChat, history.id, undefined, refreshHistory)
+    session.current ??= new Conversation(setChat, history.id, undefined, refreshHistory, bankClientId)
     setCurrentId(session.current.clientId)
     session.current.send(text)
   }
 
   return {
-    ...chat, send, reset, history: { ...history, currentId, revision },
+    ...chat, send, reset, history: { ...history, currentId, revision, bankClientId },
     retry: (turn: Turn) => session.current?.retry(turn),
     refresh: () => void session.current?.sync(),
   }

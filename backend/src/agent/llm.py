@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+from contextvars import ContextVar
 
 import httpx
 from pydantic import ValidationError
@@ -10,6 +11,7 @@ from pydantic import ValidationError
 from src.gigachat import GigaChatClient, GigaChatConfig, GigaChatError
 from src.settings import endpoint
 
+current_usage = ContextVar("current_usage", default=None)
 logger = logging.getLogger(__name__)
 
 
@@ -43,6 +45,16 @@ class ModelClient:
             )},
             {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
         ]
+        usage = current_usage.get()
+
+        def account(value):
+            if usage is not None and usage.record(value):
+                usage.complete = previous_complete
+
+        if usage is not None:
+            usage.calls += 1
+            previous_complete = usage.complete
+            usage.complete = False
         cfg = self.settings
         if self.gigachat:
             try:
@@ -52,6 +64,7 @@ class ModelClient:
                                         "strict": True},
                     "temperature": 0.1, "max_tokens": 4096,
                 })
+                account(value)
                 content = value["choices"][0]["message"].get("content")
                 if content is None or (isinstance(content, str) and not content.strip()):
                     raise DependencyError("llm_empty_response", retryable=True)
@@ -89,6 +102,7 @@ class ModelClient:
                     if len(body) > 1_000_000:
                         raise DependencyError("llm_response_too_large")
             value = json.loads(body)
+            account(value)
             content = (value["message"]["content"] if cfg.llm_provider == "ollama"
                        else value["choices"][0]["message"]["content"])
             return schema.model_validate_json(content)

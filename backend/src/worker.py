@@ -11,7 +11,8 @@ import httpx
 import psycopg
 
 from src.agent.graph import Agent
-from src.agent.llm import DependencyError, ModelClient
+from src.agent.llm import DependencyError, ModelClient, current_usage
+from src.contracts import Usage
 from src.persistence.repository import Repository
 from src.rag import create_rag
 from src.settings import Settings, endpoint
@@ -24,9 +25,17 @@ class RestartWorker(Exception):
 
 
 async def execute_job(repo, agent, job, settings):
+    job["usage"] = Usage.model_validate((job.get("result") or {}).get("usage", {}))
+    if job.get("status") == "running":
+        job["usage"].complete = False
+
     async def execute():
+        current_usage.set(job["usage"])
         history = await asyncio.to_thread(repo.context, job)
-        return await agent.run(job["text"], history)
+        owner = job.get("principal_id", "")
+        if owner.startswith("sandbox:"):
+            owner = "bank:" + owner.removeprefix("sandbox:")
+        return await agent.run(job["text"], history, owner)
 
     async def monitor():
         while True:
