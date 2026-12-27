@@ -9,7 +9,8 @@ from src.rag.embeddings import OllamaEmbedder, validate_vectors
 @pytest.mark.parametrize("vectors", [
     [], [[1, 0]], [[0, 0, 0]], [[float("nan"), 0, 1]],
     [[float("inf"), 0, 1]], [["1", 0, 1]], [[True, 0, 1]],
-    [[1e-100, 0, 0]], [[1e100, 0, 1]],
+    [[1e-100, 0, 0]], [[1e100, 0, 1]], [[10**325, 0, 0]],
+    [[1e-30, 0, 0]], [[1e30, 0, 0]],
 ])
 def test_invalid_embeddings_rejected(vectors):
     with pytest.raises(ValueError):

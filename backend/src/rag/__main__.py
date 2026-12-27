@@ -27,7 +27,7 @@ def main() -> None:
     query.add_argument("--top-k", type=int, default=5)
     query.add_argument("--min-score", type=float)
     delete = commands.add_parser("delete", help="Убрать документ и его чанки из корпуса")
-    delete.add_argument("--source", required=True)
+    delete.add_argument("--source", required=True, type=str.strip)
     evaluation = commands.add_parser("eval", help="Recall@k и MRR по JSONL")
     evaluation.add_argument("path", type=Path)
     evaluation.add_argument("--top-k", type=int, default=5)

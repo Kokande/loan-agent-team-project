@@ -24,7 +24,7 @@ def evaluate(
     details = []
     for case in cases:
         results = retrieve(case["query"], top_k=top_k)
-        expected = set(case["expected_sources"])
+        expected = {source.strip() for source in case["expected_sources"]}
         sources = [result.source for result in results[:top_k]]
         first_hit = next((i for i, source in enumerate(sources, 1) if source in expected), None)
         details.append({

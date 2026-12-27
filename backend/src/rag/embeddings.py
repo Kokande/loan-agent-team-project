@@ -1,11 +1,13 @@
 """Векторизация через локальный Ollama без SDK и платного API."""
 
 import json
-import math
-import struct
+from array import array
 from typing import Protocol
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+
+_FLOAT32_MIN_NORMAL = 2.0**-126
+_FLOAT32_MAX = (2.0 - 2.0**-23) * 2.0**127
 
 
 class Embedder(Protocol):
@@ -21,21 +23,17 @@ def validate_vectors(vectors: list, count: int, dimensions: int) -> None:
     for vector in vectors:
         if not isinstance(vector, (list, tuple)) or len(vector) != dimensions:
             raise ValueError("Неверная размерность вектора")
-        if any(
-            isinstance(value, bool) or not isinstance(value, (int, float))
-            or not math.isfinite(value) for value in vector
-        ):
+        if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in vector):
             raise ValueError("Некорректные значения вектора")
-        # pgvector хранит float32: проверяем именно записываемые значения,
-        # иначе маленький float64 может превратиться в нулевой вектор.
         try:
-            stored = [struct.unpack("f", struct.pack("f", value))[0] for value in vector]
-        except (OverflowError, struct.error) as exc:
+            stored = array("f", vector)
+        except OverflowError as exc:
             raise ValueError("Значения вектора выходят за диапазон float32") from exc
-        if not all(math.isfinite(value) for value in stored):
-            raise ValueError("Некорректные значения вектора float32")
-        if not any(stored):
-            raise ValueError("Нулевой вектор нельзя использовать для косинусного поиска")
+        # pgvector вычисляет сумму квадратов в float32. Даже конечные координаты
+        # могут дать ноль или бесконечность и сделать косинус неопределённым.
+        squared_norm = sum(value * value for value in stored)
+        if not _FLOAT32_MIN_NORMAL <= squared_norm <= _FLOAT32_MAX:
+            raise ValueError("Некорректная норма вектора для косинусного поиска в float32")
 
 
 class OllamaEmbedder:

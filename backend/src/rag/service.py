@@ -73,6 +73,10 @@ class RAGService:
             raise ValueError("Нужны непустой запрос и top_k > 0")
         if min_score is not None and not -1 <= min_score <= 1:
             raise ValueError("min_score должен быть в диапазоне [-1, 1]")
+        # Проверяем совместимость базы до отправки вопроса провайдеру.
+        # Во время HTTP-запроса соединение с PostgreSQL уже закрыто.
+        if not self.store.has_chunks():
+            return []
         vectors = self.embedder.embed([query.strip()])
         validate_vectors(vectors, 1, self.embedder.dimensions)
         return self.store.search(vectors[0], top_k, min_score)
