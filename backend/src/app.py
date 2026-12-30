@@ -62,24 +62,43 @@ def create_app(settings=None, repository=None):
             raise HTTPException(503, "schema_unavailable") from None
         return {"status": "ready"}
 
-    @app.get("/api/v1/info", dependencies=[Depends(principal)])
-    def info():
+    def profile(owner, client_id):
+        if owner == "sandbox":
+            if not client_id:
+                raise HTTPException(422, "client_id_required")
+            return f"sandbox:{client_id}"
+        if client_id is not None and owner != f"bank:{client_id}":
+            raise HTTPException(403, "client_forbidden")
+        return owner
+
+    @app.get("/api/v1/info")
+    def info(owner: Annotated[str, Depends(principal)]):
         ready()
+        if owner == "sandbox":
+            return {"mode": cfg.mode, "client_selection": True}
         return {"mode": cfg.mode}
+
+    @app.get("/api/v1/clients")
+    def clients(response: Response, owner: Annotated[str, Depends(principal)]):
+        if owner != "sandbox":
+            raise HTTPException(403, "client_selection_forbidden")
+        response.headers["Cache-Control"] = "no-store"
+        return {"clients": repo.clients()}
 
     @app.post("/api/v1/invoke", status_code=202, response_model=InvokeResponse)
     def invoke(body: InvokeRequest, owner: Annotated[str, Depends(principal)]):
-        return repo.invoke(owner, body)
+        return repo.invoke(profile(owner, body.client_id), body)
 
     @app.get("/api/v1/chats")
     def chats(
         response: Response, owner: Annotated[str, Depends(principal)],
         x_chat_history: Annotated[UUID, Header()],
+        client_id: Annotated[str | None, Query(pattern=r"^C-[0-9]{6}$")] = None,
         offset: Annotated[int, Query(ge=0)] = 0,
         limit: Annotated[int, Query(ge=1, le=100)] = 30,
     ):
         response.headers["Cache-Control"] = "no-store"
-        return repo.chats(owner, x_chat_history, offset, limit)
+        return repo.chats(profile(owner, client_id), x_chat_history, offset, limit)
 
     @app.get("/api/v1/get")
     def get_events(
@@ -87,8 +106,10 @@ def create_app(settings=None, repository=None):
         after_event_id: Annotated[int, Query(ge=0)] = 0,
         limit: Annotated[int, Query(ge=1, le=100)] = 100,
         x_chat_history: Annotated[UUID | None, Header()] = None,
+        client_id: Annotated[str | None, Query(pattern=r"^C-[0-9]{6}$")] = None,
     ):
         response.headers["Cache-Control"] = "no-store"
-        return repo.get(owner, session_id, after_event_id, limit, history_id=x_chat_history)
+        return repo.get(profile(owner, client_id), session_id, after_event_id, limit,
+                        history_id=x_chat_history)
 
     return app

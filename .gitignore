@@ -13,3 +13,4 @@ data/regulations/*
 !data/regulations/.gitkeep
 data/certs/*
 !data/certs/.gitkeep
+reports/scenarios/

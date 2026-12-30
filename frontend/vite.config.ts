@@ -9,7 +9,7 @@ export default defineConfig(({ mode }) => {
     server: {
       cors: false,
       proxy: {
-        '^/api/v1/(info|invoke|get|chats)(\\?|$)': {
+        '^/api/v1/(info|invoke|get|chats|clients)(\\?|$)': {
           target: `http://127.0.0.1:${env.AGENT_PORT || '8000'}`,
           headers: { Authorization: `Bearer ${env.AGENT_WEB_TOKEN || ''}` },
           bypass(req) {

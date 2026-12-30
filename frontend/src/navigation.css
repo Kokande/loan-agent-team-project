@@ -1,5 +1,5 @@
 .workspace:has(> .expanded) { --rail: 18rem; }
-.workspace:has(> .expanded) .conversation-header button { display: none; }
+.workspace:has(> .expanded) .conversation-header button:not(.profile-switch) { display: none; }
 .rail {
   z-index: 2;
   display: flex;
@@ -103,7 +103,7 @@ dialog.drawer {
 }
 .drawer .rail { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
 @media (max-width: 49rem), (max-height: 28rem) {
-  .workspace .conversation-header button { display: none; }
+  .workspace .conversation-header button:not(.profile-switch) { display: none; }
   .folded { flex-direction: row; gap: .35rem; padding: .22rem .6rem; }
   .folded .rail-footer { margin: 0 0 0 auto; }
   .folded button::after { display: none; }

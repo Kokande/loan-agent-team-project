@@ -4,6 +4,7 @@ import type { SavedChat } from './api'
 import { Icon } from './Icon'
 
 export interface HistoryProps {
+  bankClientId?: string
   id: string
   persistent: boolean
   currentId?: string
@@ -15,7 +16,7 @@ const timestamps = new Intl.DateTimeFormat('ru-RU', {
   day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
 })
 
-export function History({ id, persistent, currentId, revision, open }: HistoryProps) {
+export function History({ id, persistent, currentId, revision, open, bankClientId }: HistoryProps) {
   const [rows, setRows] = useState<SavedChat[]>([])
   const [more, setMore] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -32,7 +33,7 @@ export function History({ id, persistent, currentId, revision, open }: HistoryPr
     setLoading(true)
     setError('')
     try {
-      const page = await agent.chats(id, start, signal)
+      const page = await agent.chats(id, start, signal, bankClientId)
       if (signal.aborted) return
       setRows(previous => {
         if (!start) return page.chats
@@ -47,7 +48,7 @@ export function History({ id, persistent, currentId, revision, open }: HistoryPr
     } finally {
       if (!signal.aborted) setLoading(false)
     }
-  }, [id])
+  }, [id, bankClientId])
 
   useEffect(() => {
     void load(0)

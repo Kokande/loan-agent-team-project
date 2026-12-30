@@ -54,7 +54,6 @@ class PgVectorStore:
     def _connection(self):
         with psycopg.connect(self.database_url, connect_timeout=10, row_factory=dict_row) as conn:
             self._check_model(conn)
-            register_vector(conn)
             yield conn
 
     def initialize(self) -> None:
@@ -94,6 +93,10 @@ class PgVectorStore:
                 )
             """).format(dimensions=sql.Literal(self.dimensions)))
 
+    def has_chunks(self) -> bool:
+        with self._connection() as conn:
+            return conn.execute("SELECT 1 FROM rag.chunks LIMIT 1").fetchone() is not None
+
     def document_status(self, source: str) -> tuple[str, int] | None:
         with self._connection() as conn:
             row = conn.execute("""
@@ -111,6 +114,7 @@ class PgVectorStore:
             raise ValueError("Документ не содержит чанков")
         validate_vectors(vectors, len(chunks), self.dimensions)
         with self._connection() as conn:
+            register_vector(conn)
             # Сериализует обновления одного source, включая самую первую загрузку.
             conn.execute(
                 "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (metadata.source,),
@@ -140,7 +144,9 @@ class PgVectorStore:
         if top_k <= 0 or (min_score is not None and not -1 <= min_score <= 1):
             raise ValueError("Нужны top_k > 0 и min_score в диапазоне [-1, 1]")
         with self._connection() as conn:
-            rows = conn.execute("""
+            register_vector(conn)
+            rows = conn.execute(
+                """
                 WITH nearest AS (
                     SELECT source, chunk_index, text, page, embedding <=> %s AS distance
                     FROM rag.chunks
@@ -150,10 +156,48 @@ class PgVectorStore:
                     n.chunk_index, n.text, n.page,
                     greatest(-1.0, least(1.0, 1 - n.distance)) AS score
                 FROM nearest n JOIN rag.documents d USING (source)
-                WHERE greatest(-1.0, least(1.0, 1 - n.distance)) >= %s
+                WHERE n.distance <> 'NaN'::float8
+                  AND greatest(-1.0, least(1.0, 1 - n.distance)) >= %s
                 ORDER BY n.distance, n.source, n.chunk_index
-            """, (Vector(vector), top_k, min_score if min_score is not None else -1.0)).fetchall()
+            """,
+                (Vector(vector), top_k, min_score if min_score is not None else -1.0),
+            ).fetchall()
             return [SearchResult(**row) for row in rows]
+
+    def lexical(self, query, vector, limit, min_score):
+        with self._connection() as conn:
+            register_vector(conn)
+            rows = conn.execute(
+                """
+                WITH ranked AS (
+                    SELECT source, chunk_index, text, page,
+                           1 - (embedding <=> %s) AS score,
+                           ts_rank_cd(to_tsvector('russian', text),
+                             (SELECT string_agg(quote_literal(term), ' | ')::tsquery
+                              FROM unnest(tsvector_to_array(to_tsvector('russian', %s)))
+                                AS terms(term))) AS relevance
+                    FROM rag.chunks
+                )
+                SELECT source, title, revision, effective_date, chunk_index, text, page, score
+                FROM ranked JOIN rag.documents USING (source)
+                WHERE relevance > 0 AND score <> 'NaN'::float8 AND score >= %s
+                ORDER BY relevance DESC, score DESC, source, chunk_index LIMIT %s
+            """,
+                (Vector(vector), query, min_score if min_score is not None else -1, limit),
+            ).fetchall()
+            return [SearchResult(**row) for row in rows]
+
+    def lookup(self, source: str, marker: str) -> SearchResult | None:
+        """Найти раздел по точному заголовку без обращения к модели эмбеддингов."""
+        with self._connection() as conn:
+            row = conn.execute("""
+                SELECT source, d.title, d.revision, d.effective_date,
+                       c.chunk_index, c.text, c.page
+                FROM rag.chunks c JOIN rag.documents d USING (source)
+                WHERE source=%s AND strpos(c.text, %s)>0
+                ORDER BY length(c.text)-strpos(c.text, %s) DESC LIMIT 1
+            """, (source, marker, marker)).fetchone()
+            return SearchResult(**row, score=1.0) if row else None
 
     def delete_document(self, source: str) -> bool:
         with self._connection() as conn:

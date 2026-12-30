@@ -12,6 +12,9 @@ TOKEN = "synthetic-test-token-1234567890"
 
 
 class RepositoryStub:
+    def clients(self):
+        return [{"client_id": "C-000001"}]
+
     def __init__(self):
         self.calls = []
 
@@ -78,3 +81,28 @@ def test_history_requires_owner_and_browser_identifier():
     assert response.json() == {"chats": [], "has_more": False}
     assert response.headers["cache-control"] == "no-store"
     assert repo.calls == [("test", history_id, 2, 5)]
+
+
+def test_only_sandbox_can_select_another_client():
+    repo = RepositoryStub()
+    tokens = {"sandbox": TOKEN, "bank:C-000001": TOKEN + "-fixed", "demo": TOKEN + "-demo"}
+    api = TestClient(create_app(Settings(database_url="unused", api_tokens=tokens), repo))
+    headers = {"Authorization": f"Bearer {TOKEN}", "X-Chat-History": str(uuid4())}
+    assert api.get("/api/v1/info", headers=headers).json()["client_selection"]
+    directory = api.get("/api/v1/clients", headers=headers)
+    assert directory.headers["cache-control"] == "no-store"
+    assert directory.json()["clients"] == repo.clients()
+    body = dict(client_chat_id="test", client_message_id="1", text="Мой платёж")
+    assert api.post("/api/v1/invoke", json=body, headers=headers).status_code == 422
+    body["client_id"] = "invalid"
+    assert api.post("/api/v1/invoke", json=body, headers=headers).status_code == 422
+    body["client_id"] = "C-000001"
+    assert api.post("/api/v1/invoke", json=body, headers=headers).status_code == 202
+    assert api.get("/api/v1/chats?client_id=C-000001", headers=headers).status_code == 200
+    assert [call[0] for call in repo.calls] == ["sandbox:C-000001"] * 2
+    body["client_id"] = "C-000002"
+    for owner in ("demo", "bank:C-000001"):
+        headers["Authorization"] = f"Bearer {tokens[owner]}"
+        assert api.get("/api/v1/clients", headers=headers).status_code == 403
+        assert api.post("/api/v1/invoke", json=body, headers=headers).status_code == 403
+        assert api.get("/api/v1/chats?client_id=C-000002", headers=headers).status_code == 403

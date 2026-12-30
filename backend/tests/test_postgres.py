@@ -7,12 +7,15 @@ import sys
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
+from unittest.mock import Mock
 
 import psycopg
 import pytest
 
 from src.rag.api_embeddings import APIEmbedder
 from src.rag.documents import Chunk
+from src.rag.evaluation import evaluate
+from src.rag.service import RAGService
 from src.rag.store import DocumentMetadata, PgVectorStore
 
 pytestmark = pytest.mark.integration
@@ -52,6 +55,51 @@ def test_cosine_search_returns_ranked_chunks_and_citations(store):
     assert len(store.search([1, 0, 0], min_score=0.5)) == 1
 
 
+def test_undefined_cosine_distance_never_counts_as_a_match(store):
+    seed(store, "valid", "Верный фрагмент")
+    # В старой базе может остаться вектор с неопределённым косинусом.
+    with psycopg.connect(store.database_url) as conn:
+        conn.execute("""
+            INSERT INTO rag.chunks (source, chunk_index, text, embedding)
+            VALUES ('valid', 1, 'Неверный фрагмент', '[0,0,0]')
+        """)
+    results = store.search([1, 0, 0], top_k=2, min_score=0.9)
+    assert [result.chunk_index for result in results] == [0]
+    embedder = Mock(model=store.model, dimensions=store.dimensions)
+    embedder.embed.return_value = [[1, 0, 0]]
+    for mode in ("hybrid", "rerank"):
+        hits = RAGService(store, embedder).retrieve("фрагмент", mode=mode)
+        assert [hit.chunk_index for hit in hits] == [0]
+
+
+def test_metrics_example_with_multiple_chunks_per_source(store):
+    # Учебный пример из docs/RAG-overview.md. Векторы заданы для проверки
+    # ранжирования и расчёта метрик независимо от качества конкретной модели.
+    store.replace_document(
+        DocumentMetadata("форма", "Форма заявки"), "v1",
+        [Chunk(0, "Бланк заявления"), Chunk(1, "Порядок заполнения")],
+        [[1, 0, 0], [3, 2, 0]],
+    )
+    seed(store, "офисы", "Адреса офисов", [1, 3, 0])
+    seed(store, "залог", "Оценка залога", [0, 1, 2])
+    seed(store, "список", "Перечень приложений", [0, 0, 1])
+    cases = [
+        {
+            "query": "Где взять бланк и перечень приложений?",
+            "expected_sources": ["форма", "список"],
+        },
+        {"query": "Как проходит оценка залога?", "expected_sources": ["залог"]},
+    ]
+    embedder = Mock(model=store.model, dimensions=store.dimensions)
+    embedder.embed.side_effect = [[[1, 0, 0]], [[0, 1, 0]]]
+    metrics = evaluate(cases, RAGService(store, embedder).retrieve, top_k=3)
+    first, second = metrics["details"]
+    assert first["retrieved_sources"] == ["форма", "форма", "офисы"]
+    assert second["retrieved_sources"] == ["офисы", "форма", "залог"]
+    assert metrics["recall_at_k"] == pytest.approx(0.75)
+    assert metrics["mrr"] == pytest.approx(2 / 3)
+
+
 def test_new_revision_replaces_old_chunks(store):
     seed(store)
     store.replace_document(
@@ -83,6 +131,28 @@ def test_model_change_rejected_even_with_same_dimensions(store):
     with pytest.raises(ValueError):
         other.search([1, 0, 0])
     assert store.search([1, 0, 0]) == []
+
+
+def test_retrieve_checks_corpus_before_sending_question_to_provider(store):
+    embedder = Mock(model=store.model, dimensions=store.dimensions)
+    embedder.embed.return_value = [[1, 0, 0]]
+    rag = RAGService(store, embedder)
+    for mode in ("vector", "hybrid", "rerank"):
+        assert rag.retrieve("Вопрос", mode=mode) == []
+    embedder.embed.assert_not_called()
+    seed(store)
+    assert rag.retrieve("Вопрос")[0].source == "policy"
+    embedder.embed.assert_called_once_with(["Вопрос"])
+
+
+def test_incompatible_endpoint_does_not_receive_question(store):
+    seed(store)
+    other = PgVectorStore(store.database_url, model="api:other", dimensions=3)
+    embedder = Mock(model=other.model, dimensions=3)
+    embedder.embed.return_value = [[1, 0, 0]]
+    with pytest.raises(ValueError, match="не совпадает"):
+        RAGService(other, embedder).retrieve("Вопрос")
+    embedder.embed.assert_not_called()
 
 
 def test_quoted_source_is_safe_and_delete_cascades(store):
@@ -180,7 +250,9 @@ def test_cli_ingest_query_eval_and_delete(store, tmp_path, provider):
         metrics = cli("eval", str(dataset))
         assert metrics["recall_at_k"] == 1
         assert metrics["mrr"] == 1
-        assert cli("delete", "--source", "synthetic-policy")["deleted"] is True
+        assert cli("delete", "--source", " synthetic-policy ") == {
+            "source": "synthetic-policy", "deleted": True,
+        }
         assert cli("query", "Тестовый вопрос") == []
     finally:
         server.shutdown()

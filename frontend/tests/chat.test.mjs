@@ -2,6 +2,23 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
 import { Conversation, maxLength } from '../src/conversation.ts'
+import { agent } from '../src/api.ts'
+
+test('Выбранный клиент передаётся при отправке, чтении событий и загрузке истории', async t => {
+  const calls = []
+  t.mock.method(globalThis, 'fetch', async (path, options) => {
+    calls.push({ path, options })
+    return Response.json({})
+  })
+  const signal = new AbortController().signal
+  await agent.invoke('chat', null, 'id', 'Текст', signal, 'C-000002')
+  await agent.get('session', 0, signal, 'browser', 'C-000002')
+  await agent.chats('browser', 0, signal, 'C-000002')
+  assert.equal(JSON.parse(calls[0].options.body).client_id, 'C-000002')
+  for (const { path } of calls.slice(1)) {
+    assert.equal(new URL(path, 'http://localhost').searchParams.get('client_id'), 'C-000002')
+  }
+})
 
 const accepted = id => ({ session_id: 'session', message_id: 'm' + id, run_id: id, status: 'queued' })
 const answer = id => ({

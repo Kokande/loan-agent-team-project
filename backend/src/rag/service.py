@@ -6,7 +6,7 @@ from dataclasses import asdict, dataclass
 from datetime import date
 from pathlib import Path
 
-from .documents import chunk_pages, load_pages
+from .documents import chunk_pages, load_pages, markdown_chunks
 from .embeddings import Embedder, validate_vectors
 from .store import DocumentMetadata, PgVectorStore, SearchResult
 
@@ -43,10 +43,12 @@ class RAGService:
         path = Path(path)
         pages = load_pages(path)
         metadata = DocumentMetadata(source, title or path.stem, revision, effective_date)
+        structured = (path.suffix.lower() == ".md" and pages[0].text.startswith("# ")
+                      and self.chunk_size >= 600)
         payload = {
             "metadata": asdict(metadata), "pages": [asdict(page) for page in pages],
             "chunk_size": self.chunk_size, "overlap": self.overlap,
-            "chunker_version": 1,
+            "chunker_version": 2 if structured else 1,
         }
         fingerprint = hashlib.sha256(
             json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str).encode(),
@@ -54,7 +56,8 @@ class RAGService:
         status = self.store.document_status(source)
         if status and status[0] == fingerprint:
             return IngestResult(source, status[1], updated=False)
-        chunks = chunk_pages(pages, self.chunk_size, self.overlap)
+        chunks = (markdown_chunks(pages, self.chunk_size) if structured else
+                  chunk_pages(pages, self.chunk_size, self.overlap))
         if not chunks:
             raise ValueError("Документ не содержит текста для индексации")
         vectors = []
@@ -67,12 +70,36 @@ class RAGService:
         return IngestResult(source, len(chunks), updated=True)
 
     def retrieve(
-        self, query: str, top_k: int = 5, min_score: float | None = None,
+        self, query: str, top_k: int = 5, min_score: float | None = None, mode="vector",
     ) -> list[SearchResult]:
         if not query.strip() or top_k <= 0:
             raise ValueError("Нужны непустой запрос и top_k > 0")
         if min_score is not None and not -1 <= min_score <= 1:
             raise ValueError("min_score должен быть в диапазоне [-1, 1]")
+        if mode not in {"vector", "hybrid", "rerank"}:
+            raise ValueError("Неизвестный режим поиска")
+        # Соединение закрывается до отправки запроса провайдеру эмбеддингов.
+        if not self.store.has_chunks():
+            return []
         vectors = self.embedder.embed([query.strip()])
         validate_vectors(vectors, 1, self.embedder.dimensions)
-        return self.store.search(vectors[0], top_k, min_score)
+        if mode == "vector":
+            return self.store.search(vectors[0], top_k, min_score)
+        count = max(20, top_k)
+        dense = self.store.search(vectors[0], count, min_score)
+        lexical = self.store.lexical(query, vectors[0], count, min_score)
+        scores = {}
+        for ranking in (dense, lexical):
+            for rank, hit in enumerate(ranking, 1):
+                scores[hit] = scores.get(hit, 0) + 1 / (60 + rank)
+        candidates = sorted(scores, key=scores.get, reverse=True)[:count]
+        if mode == "rerank":
+            candidates.sort(key=lambda hit: rerank(query, hit.text, hit.score), reverse=True)
+        return candidates[:top_k]
+
+
+def rerank(query, text, similarity):
+    query, text = query.lower(), text.lower()
+    terms = ("оборот", "развитие", "лимит", "старт", "перезагрузка",
+             "досроч", "перевод", "реструктуризац", "овердрафт", "рефинанс")
+    return similarity + sum(0.08 for term in terms if term in query and term in text)
