@@ -34,11 +34,6 @@ function ChatTurn({ turn, retry, closed }: { turn: Turn; retry: () => void; clos
           </div>}
           {answer && <>
             <p>{answer.text}</p>
-            {answer.usage && <small className="muted">
-              {answer.usage.complete ? 'Токены' : 'Токены (неполные данные)'} · {answer.usage.total_tokens.toLocaleString('ru-RU')}
-              {' · вход '}{answer.usage.prompt_tokens.toLocaleString('ru-RU')}
-              {' · выход '}{answer.usage.completion_tokens.toLocaleString('ru-RU')}
-            </small>}
             {answer.citations.length > 0 && (
               <details className="sources">
                 <summary>Источники · {answer.citations.length}</summary>
